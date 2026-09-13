@@ -7,13 +7,7 @@ const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:5173';
 
 // Configure CORS to only allow configured frontend origin with credentials
 const corsOptions = {
-    origin: (origin, callback) => {
-        if (!origin || origin === CLIENT_URL || process.env.NODE_ENV !== 'production') {
-            callback(null, true);
-        } else {
-            callback(new Error(`CORS blocked for origin: ${origin}`));
-        }
-    },
+    origin: true,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
