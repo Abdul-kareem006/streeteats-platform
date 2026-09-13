@@ -1,7 +1,11 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Store, Plus, Clock, Package, Loader2, ToggleLeft, ToggleRight, Trash2, ShoppingCart, Check, X, Truck, PackageCheck } from 'lucide-react';
+import { Store, Plus, Clock, Package, Loader2, ToggleLeft, ToggleRight, Trash2, ShoppingCart, Check, X, Truck, PackageCheck, Star, Tag, Search } from 'lucide-react';
 import { useToast } from '../components/Toast';
+import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
+import { apiFetch } from '../services/api';
+import ProductCatalogModal from '../components/ProductCatalogModal';
 
 const STATUS_CONFIG = {
     pending: { label: 'Pending', color: 'bg-amber-50 text-amber-700 border-amber-200', next: 'accepted', nextLabel: 'Accept' },
@@ -15,126 +19,191 @@ const STATUS_CONFIG = {
 const SupplierDashboard = () => {
     const navigate = useNavigate();
     const toast = useToast();
-    const [user, setUser] = useState(null);
+    const { user, userType } = useAuth();
+    const { socket } = useSocket();
+
     const [activeTab, setActiveTab] = useState('overview');
     const [inventoryItems, setInventoryItems] = useState([]);
     const [shopStatus, setShopStatus] = useState(false);
     const [loading, setLoading] = useState(true);
     const [orders, setOrders] = useState([]);
     const [ordersLoading, setOrdersLoading] = useState(false);
+    const [profile, setProfile] = useState(null);
+
+    const [orderSearchTerm, setOrderSearchTerm] = useState('');
+    const [orderDateFilter, setOrderDateFilter] = useState('');
+    const [inventorySearchTerm, setInventorySearchTerm] = useState('');
+
+    const [isCatalogOpen, setIsCatalogOpen] = useState(false);
+    const [selectedMasterProduct, setSelectedMasterProduct] = useState(null);
     const [newItem, setNewItem] = useState({ itemname: '', itemcost: '', todaysstock: '', minorder: '1' });
-    const knownOrderIds = useRef(new Set());
 
     useEffect(() => {
-        const storedUser = localStorage.getItem('user');
-        const storedUserType = localStorage.getItem('userType');
-        if (!storedUser || storedUserType !== 'supplier') { navigate('/login'); return; }
-        const parsedUser = JSON.parse(storedUser);
-        setUser(parsedUser);
-        setShopStatus(parsedUser.shopStatus || false);
-        fetchInventory(parsedUser.phone);
-        setLoading(false);
-    }, [navigate]);
-
-    const fetchInventory = async (phone) => {
-        try {
-            const response = await fetch(`/api/supplier/inventory/${phone}`);
-            let data; try { data = await response.json(); } catch { data = {}; }
-            if (data.success) setInventoryItems(data.inventoryItems);
-        } catch (error) { console.error('Failed to fetch inventory:', error); }
-    };
-
-    const fetchOrders = async (silent = false) => {
-        if (!user) return;
-        if (!silent) setOrdersLoading(true);
-        try {
-            const response = await fetch(`/api/orders/supplier/${user.phone}`);
-            let data; try { data = await response.json(); } catch { data = {}; }
-            const fetchedOrders = data.orders || [];
-
-            // Check for new pending orders
-            if (silent && knownOrderIds.current.size > 0) {
-                const newPending = fetchedOrders.filter(o => o.status === 'pending' && !knownOrderIds.current.has(o._id));
-                if (newPending.length > 0) {
-                    toast(`🔔 You have ${newPending.length} new incoming order(s)!`, 'success');
-                }
-            }
-
-            // Update known orders
-            fetchedOrders.forEach(o => knownOrderIds.current.add(o._id));
-            setOrders(fetchedOrders);
-        } catch (error) { console.error('Failed to fetch orders:', error); }
-        finally { if (!silent) setOrdersLoading(false); }
-    };
-
-    // Auto-poll orders every 10 seconds across all tabs
-    useEffect(() => {
-        if (user) {
-            fetchOrders();
-            const intervalId = setInterval(() => {
-                fetchOrders(true);
-            }, 10000);
-            return () => clearInterval(intervalId);
+        if (!user || userType !== 'supplier') {
+            navigate('/login');
+            return;
         }
-    }, [user]);
+        setShopStatus(user.shopStatus || false);
+        fetchInventory();
+        fetchOrders();
+        fetchProfile();
+        setLoading(false);
+    }, [user, userType]);
+
+    // WebSocket real-time subscription (Replaces 10s polling!)
+    useEffect(() => {
+        if (!socket) return;
+
+        const handleNewOrder = (newOrder) => {
+            setOrders((prev) => [newOrder, ...prev]);
+        };
+
+        const handleStatusChange = (data) => {
+            setOrders((prev) =>
+                prev.map((o) => (o._id === data.orderId ? { ...o, status: data.status } : o))
+            );
+        };
+
+        const handleTrustUpdate = (data) => {
+            setProfile((prev) => (prev ? { ...prev, trustScore: data.trustScore } : prev));
+        };
+
+        socket.on('order:new', handleNewOrder);
+        socket.on('order:status_change', handleStatusChange);
+        socket.on('trust_score:updated', handleTrustUpdate);
+
+        return () => {
+            socket.off('order:new', handleNewOrder);
+            socket.off('order:status_change', handleStatusChange);
+            socket.off('trust_score:updated', handleTrustUpdate);
+        };
+    }, [socket]);
+
+    const fetchInventory = async () => {
+        try {
+            const response = await apiFetch('/api/supplier/inventory');
+            if (response.ok) {
+                const data = await response.json();
+                if (data.success) setInventoryItems(data.inventoryItems);
+            }
+        } catch (error) {
+            console.error('Failed to fetch inventory:', error);
+        }
+    };
+
+    const fetchOrders = async () => {
+        setOrdersLoading(true);
+        try {
+            const response = await apiFetch('/api/supplier/orders');
+            if (response.ok) {
+                const data = await response.json();
+                setOrders(data.orders || []);
+            }
+        } catch (error) {
+            console.error('Failed to fetch orders:', error);
+        } finally {
+            setOrdersLoading(false);
+        }
+    };
+
+    const fetchProfile = async () => {
+        try {
+            const response = await apiFetch('/api/supplier/profile');
+            if (response.ok) {
+                const data = await response.json();
+                setProfile(data.supplier);
+            }
+        } catch (error) {
+            console.error('Failed to fetch profile:', error);
+        }
+    };
 
     const handleShopStatusToggle = async () => {
         try {
             const newStatus = !shopStatus;
-            const response = await fetch('/api/supplier/shop-status', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ phone: user.phone, status: newStatus })
+            const response = await apiFetch('/api/supplier/shop-status', {
+                method: 'POST',
+                body: JSON.stringify({ status: newStatus })
             });
-            let data; try { data = await response.json(); } catch { data = {}; }
-            if (response.ok && data.isShopOpen !== undefined) {
+            if (response.ok) {
+                const data = await response.json();
                 setShopStatus(data.isShopOpen);
-                toast(`Status: ${data.isShopOpen ? 'Accepting Orders' : 'Not Accepting Orders'}`, data.isShopOpen ? 'success' : 'info');
+                toast(`Shop status updated to ${data.isShopOpen ? 'OPEN' : 'CLOSED'}`, data.isShopOpen ? 'success' : 'info');
             }
-        } catch (error) { console.error('Failed to update status:', error); }
+        } catch (error) {
+            console.error('Failed to update status:', error);
+        }
+    };
+
+    const handleSelectMasterProduct = (masterProd) => {
+        setSelectedMasterProduct(masterProd);
+        setNewItem((prev) => ({
+            ...prev,
+            itemname: masterProd.name
+        }));
     };
 
     const handleAddItem = async (e) => {
         e.preventDefault();
         try {
             const payload = {
-                phone: user.phone, shopname: user.shopname, gst: user.gst,
-                itemname: newItem.itemname, itemcost: newItem.itemcost,
-                todaysstock: newItem.todaysstock, minorder: newItem.minorder
+                productId: selectedMasterProduct ? selectedMasterProduct._id : undefined,
+                itemname: newItem.itemname,
+                itemcost: newItem.itemcost,
+                todaysstock: newItem.todaysstock,
+                minorder: newItem.minorder
             };
-            const response = await fetch('/api/supplier/inventory', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
+            const response = await apiFetch('/api/supplier/inventory', {
+                method: 'POST',
                 body: JSON.stringify(payload)
             });
-            let data; try { data = await response.json(); } catch { data = {}; }
-            if (data.success) {
-                fetchInventory(user.phone);
-                setNewItem({ itemname: '', itemcost: '', todaysstock: '', minorder: '1' });
-                toast('Raw material added to inventory', 'success');
-            } else { toast(data.error || 'Failed to add item', 'error'); }
-        } catch (error) { console.error('Error adding item:', error); }
+            if (response.ok) {
+                const data = await response.json();
+                if (data.success) {
+                    fetchInventory();
+                    setNewItem({ itemname: '', itemcost: '', todaysstock: '', minorder: '1' });
+                    setSelectedMasterProduct(null);
+                    toast('Raw material added to inventory', 'success');
+                } else {
+                    toast(data.error || 'Failed to add item', 'error');
+                }
+            }
+        } catch (error) {
+            console.error('Error adding item:', error);
+        }
     };
 
     const handleDeleteItem = async (itemId) => {
         try {
-            const response = await fetch(`/api/supplier/inventory/${itemId}`, { method: 'DELETE' });
-            let data; try { data = await response.json(); } catch { data = {}; }
-            if (data.success) { fetchInventory(user.phone); toast('Item removed', 'info'); }
-        } catch (error) { console.error('Error deleting item:', error); }
+            const response = await apiFetch(`/api/supplier/inventory/${itemId}`, { method: 'DELETE' });
+            if (response.ok) {
+                fetchInventory();
+                toast('Item removed from inventory', 'info');
+            }
+        } catch (error) {
+            console.error('Error deleting item:', error);
+        }
     };
 
     const handleUpdateOrderStatus = async (orderId, status) => {
         try {
-            const response = await fetch(`/api/orders/${orderId}/status`, {
-                method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            const response = await apiFetch(`/api/orders/${orderId}/status`, {
+                method: 'PATCH',
                 body: JSON.stringify({ status })
             });
-            if (response.ok) { toast(`Order ${status}`, 'success'); fetchOrders(); }
-        } catch (error) { console.error('Error updating order:', error); }
+            if (response.ok) {
+                toast(`Order marked as ${status.toUpperCase()}`, 'success');
+                fetchOrders();
+            }
+        } catch (error) {
+            console.error('Error updating order:', error);
+        }
     };
 
     const pendingOrdersCount = orders.filter(o => o.status === 'pending').length;
     const completedOrdersCount = orders.filter(o => o.status === 'delivered').length;
     const totalRevenue = orders.filter(o => o.status === 'delivered').reduce((s, o) => s + (o.subtotal || 0), 0);
+    const currentTrustScore = profile ? profile.trustScore : (user?.trustScore || 50);
 
     const tabs = [
         { id: 'overview', label: 'Overview' },
@@ -150,10 +219,17 @@ const SupplierDashboard = () => {
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-blue-50/50 via-white to-indigo-50/50">
+            {/* Header */}
             <div className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex justify-between items-center">
                     <div>
-                        <h1 className="text-3xl font-bold">Supplier Dashboard</h1>
+                        <div className="flex items-center gap-3">
+                            <h1 className="text-3xl font-bold">Supplier Dashboard</h1>
+                            <span className="inline-flex items-center gap-1 px-3 py-1 bg-amber-400 text-gray-900 rounded-full text-xs font-bold shadow-sm">
+                                <Star className="h-3.5 w-3.5 fill-current" />
+                                Trust Score: {currentTrustScore}%
+                            </span>
+                        </div>
                         <p className="text-blue-100 mt-1">Managing inventory for {user?.shopname} 👋</p>
                     </div>
                     <div className="flex items-center gap-3">
@@ -161,12 +237,13 @@ const SupplierDashboard = () => {
                             {shopStatus ? '🟢 Accepting Orders' : '🔴 Not Accepting'}
                         </span>
                         <button onClick={handleShopStatusToggle} className="flex items-center gap-2 px-4 py-2 bg-white/10 backdrop-blur-sm border border-white/20 text-white rounded-xl hover:bg-white/20 text-sm font-medium transition-all">
-                            {shopStatus ? <ToggleRight className="h-5 w-5" /> : <ToggleLeft className="h-5 w-5" />} Toggle
+                            {shopStatus ? <ToggleRight className="h-5 w-5" /> : <ToggleLeft className="h-5 w-5" />} Toggle Status
                         </button>
                     </div>
                 </div>
             </div>
 
+            {/* Main Tabs Container */}
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-4">
                 <div className="bg-white rounded-2xl shadow-xl shadow-gray-200/50 border border-gray-100 overflow-hidden">
                     <div className="border-b border-gray-100 bg-gray-50/50">
@@ -185,20 +262,40 @@ const SupplierDashboard = () => {
                         {activeTab === 'overview' && (
                             <div className="grid grid-cols-1 md:grid-cols-4 gap-5 animate-fade-in">
                                 <div className="bg-gradient-to-br from-blue-500 to-blue-600 p-6 rounded-2xl text-white shadow-lg shadow-blue-200/50">
-                                    <div className="flex items-center"><div className="bg-white/20 p-3 rounded-xl"><Package className="h-6 w-6" /></div>
-                                        <div className="ml-4"><p className="text-blue-100 text-sm">Inventory Items</p><p className="text-3xl font-bold">{inventoryItems.length}</p></div></div>
+                                    <div className="flex items-center">
+                                        <div className="bg-white/20 p-3 rounded-xl"><Package className="h-6 w-6" /></div>
+                                        <div className="ml-4">
+                                            <p className="text-blue-100 text-sm">Inventory Items</p>
+                                            <p className="text-3xl font-bold">{inventoryItems.length}</p>
+                                        </div>
+                                    </div>
                                 </div>
                                 <div className="bg-gradient-to-br from-emerald-500 to-green-600 p-6 rounded-2xl text-white shadow-lg shadow-green-200/50">
-                                    <div className="flex items-center"><div className="bg-white/20 p-3 rounded-xl"><Check className="h-6 w-6" /></div>
-                                        <div className="ml-4"><p className="text-green-100 text-sm">Completed Orders</p><p className="text-3xl font-bold">{completedOrdersCount}</p></div></div>
+                                    <div className="flex items-center">
+                                        <div className="bg-white/20 p-3 rounded-xl"><Check className="h-6 w-6" /></div>
+                                        <div className="ml-4">
+                                            <p className="text-green-100 text-sm">Completed Orders</p>
+                                            <p className="text-3xl font-bold">{completedOrdersCount}</p>
+                                        </div>
+                                    </div>
                                 </div>
                                 <div className="bg-gradient-to-br from-amber-500 to-orange-600 p-6 rounded-2xl text-white shadow-lg shadow-amber-200/50">
-                                    <div className="flex items-center"><div className="bg-white/20 p-3 rounded-xl"><ShoppingCart className="h-6 w-6" /></div>
-                                        <div className="ml-4"><p className="text-amber-100 text-sm">Pending Orders</p><p className="text-3xl font-bold">{pendingOrdersCount}</p></div></div>
+                                    <div className="flex items-center">
+                                        <div className="bg-white/20 p-3 rounded-xl"><ShoppingCart className="h-6 w-6" /></div>
+                                        <div className="ml-4">
+                                            <p className="text-amber-100 text-sm">Pending Orders</p>
+                                            <p className="text-3xl font-bold">{pendingOrdersCount}</p>
+                                        </div>
+                                    </div>
                                 </div>
                                 <div className="bg-gradient-to-br from-purple-500 to-indigo-600 p-6 rounded-2xl text-white shadow-lg shadow-purple-200/50">
-                                    <div className="flex items-center"><div className="bg-white/20 p-3 rounded-xl"><Store className="h-6 w-6" /></div>
-                                        <div className="ml-4"><p className="text-purple-100 text-sm">Revenue</p><p className="text-3xl font-bold">₹{totalRevenue}</p></div></div>
+                                    <div className="flex items-center">
+                                        <div className="bg-white/20 p-3 rounded-xl"><Store className="h-6 w-6" /></div>
+                                        <div className="ml-4">
+                                            <p className="text-purple-100 text-sm">Revenue</p>
+                                            <p className="text-3xl font-bold">₹{totalRevenue}</p>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         )}
@@ -206,14 +303,56 @@ const SupplierDashboard = () => {
                         {/* Orders Tab */}
                         {activeTab === 'orders' && (
                             <div className="animate-fade-in">
-                                <h2 className="text-xl font-bold text-gray-900 mb-5">Incoming Raw Material Orders</h2>
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                                    <h2 className="text-xl font-bold text-gray-900">Incoming Raw Material Orders</h2>
+                                    <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+                                        <div className="relative flex-1 sm:w-64">
+                                            <Search className="absolute top-2.5 left-3 text-gray-400 h-4 w-4" />
+                                            <input
+                                                type="text"
+                                                placeholder="Search by vendor, item, status..."
+                                                value={orderSearchTerm}
+                                                onChange={(e) => setOrderSearchTerm(e.target.value)}
+                                                className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all bg-white"
+                                            />
+                                        </div>
+                                        <div className="relative">
+                                            <input
+                                                type="date"
+                                                value={orderDateFilter}
+                                                onChange={(e) => setOrderDateFilter(e.target.value)}
+                                                className="py-2 px-3 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all bg-white text-gray-700 font-medium"
+                                            />
+                                        </div>
+                                        {(orderSearchTerm || orderDateFilter) && (
+                                            <button
+                                                onClick={() => { setOrderSearchTerm(''); setOrderDateFilter(''); }}
+                                                className="text-xs text-red-600 font-semibold hover:underline"
+                                            >
+                                                Reset
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
                                 {ordersLoading ? (
                                     <div className="text-center py-12"><Loader2 className="h-8 w-8 text-blue-500 animate-spin mx-auto" /></div>
                                 ) : orders.length === 0 ? (
                                     <div className="text-center py-16 text-gray-400"><ShoppingCart className="h-10 w-10 mx-auto mb-3 opacity-50" /><p>No orders received yet.</p></div>
                                 ) : (
                                     <div className="space-y-4">
-                                        {orders.map(order => {
+                                        {orders.filter(order => {
+                                            const orderDateStr = new Date(order.createdAt).toISOString().split('T')[0];
+                                            const orderDateLocale = new Date(order.createdAt).toLocaleDateString().toLowerCase();
+                                            const matchesDate = !orderDateFilter || orderDateStr === orderDateFilter;
+                                            const matchesSearch = !orderSearchTerm ||
+                                                order.vendorName?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                                order.vendorShop?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                                order.status?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                                orderDateStr.includes(orderSearchTerm) ||
+                                                orderDateLocale.includes(orderSearchTerm.toLowerCase()) ||
+                                                order.items?.some(i => i.name?.toLowerCase().includes(orderSearchTerm.toLowerCase()));
+                                            return matchesDate && matchesSearch;
+                                        }).map(order => {
                                             const statusCfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.pending;
                                             return (
                                                 <div key={order._id} className="border border-gray-100 rounded-xl p-5 hover:shadow-md transition-all duration-200 bg-white">
@@ -267,11 +406,30 @@ const SupplierDashboard = () => {
                         {activeTab === 'inventory' && (
                             <div className="animate-fade-in">
                                 <div className="mb-8 bg-gradient-to-br from-blue-50 to-indigo-50 p-6 rounded-2xl border border-blue-100">
-                                    <h3 className="text-lg font-semibold text-gray-900 mb-4 flex items-center gap-2"><Plus className="h-5 w-5 text-blue-600" /> Add Raw Material</h3>
+                                    <div className="flex justify-between items-center mb-4">
+                                        <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                                            <Plus className="h-5 w-5 text-blue-600" /> Add Raw Material
+                                        </h3>
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsCatalogOpen(true)}
+                                            className="px-3 py-1.5 text-xs font-semibold text-orange-600 bg-orange-50 border border-orange-200 rounded-lg hover:bg-orange-100 transition-colors flex items-center gap-1"
+                                        >
+                                            <Tag className="h-3.5 w-3.5" /> Pick from Master Catalog
+                                        </button>
+                                    </div>
+
+                                    {selectedMasterProduct && (
+                                        <div className="mb-4 p-3 bg-white rounded-xl border border-orange-200 flex items-center justify-between text-xs text-gray-600">
+                                            <span>Standardized Master Product Linked: <strong className="text-orange-600">{selectedMasterProduct.name}</strong> ({selectedMasterProduct.category})</span>
+                                            <button type="button" onClick={() => setSelectedMasterProduct(null)} className="text-red-500 font-semibold">Clear Link</button>
+                                        </div>
+                                    )}
+
                                     <form onSubmit={handleAddItem} className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
                                         <div>
                                             <label className="block text-sm font-medium text-gray-700 mb-1.5">Material Name</label>
-                                            <input type="text" value={newItem.itemname} placeholder="e.g. Tomatoes, Rice" onChange={(e) => setNewItem({ ...newItem, itemname: e.target.value })}
+                                            <input type="text" value={newItem.itemname} placeholder="e.g. Fresh Tomatoes" onChange={(e) => setNewItem({ ...newItem, itemname: e.target.value })}
                                                 className="block w-full border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 text-sm p-3 bg-white transition-all" required />
                                         </div>
                                         <div>
@@ -290,11 +448,24 @@ const SupplierDashboard = () => {
                                                 className="block w-full border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 text-sm p-3 bg-white transition-all" required />
                                         </div>
                                         <button type="submit" className="flex justify-center items-center px-4 py-3 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 transition-all duration-300 hover:shadow-lg hover:shadow-blue-200/50">
-                                            <Plus className="h-5 w-5 mr-2" /> Add
+                                            <Plus className="h-5 w-5 mr-2" /> Add Material
                                         </button>
                                     </form>
                                 </div>
 
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+                                    <h3 className="text-base font-bold text-gray-900">Listed Raw Materials ({inventoryItems.length})</h3>
+                                    <div className="relative w-full sm:w-64">
+                                        <Search className="absolute top-2.5 left-3 text-gray-400 h-4 w-4" />
+                                        <input
+                                            type="text"
+                                            placeholder="Search material or category..."
+                                            value={inventorySearchTerm}
+                                            onChange={(e) => setInventorySearchTerm(e.target.value)}
+                                            className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all bg-white"
+                                        />
+                                    </div>
+                                </div>
                                 <div className="overflow-x-auto rounded-xl border border-gray-100">
                                     <table className="min-w-full">
                                         <thead>
@@ -307,7 +478,12 @@ const SupplierDashboard = () => {
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-gray-50">
-                                            {inventoryItems.map((item, idx) => (
+                                            {inventoryItems.filter(item => {
+                                                if (!inventorySearchTerm) return true;
+                                                const query = inventorySearchTerm.toLowerCase();
+                                                return (item.name || item.itemname)?.toLowerCase().includes(query) ||
+                                                    (item.category || '')?.toLowerCase().includes(query);
+                                            }).map((item, idx) => (
                                                 <tr key={item._id} className={`hover:bg-blue-50/50 transition-colors ${idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/30'}`}>
                                                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{item.name || item.itemname}</td>
                                                     <td className="px-6 py-4 whitespace-nowrap text-sm font-semibold text-blue-600">₹{item.price || item.itemcost}</td>
@@ -337,6 +513,13 @@ const SupplierDashboard = () => {
                     </div>
                 </div>
             </div>
+
+            <ProductCatalogModal
+                isOpen={isCatalogOpen}
+                onClose={() => setIsCatalogOpen(false)}
+                onSelectProduct={handleSelectMasterProduct}
+            />
+
             <div className="h-8"></div>
         </div>
     );

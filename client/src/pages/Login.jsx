@@ -1,14 +1,20 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { User, Lock, Store, Truck, Eye, EyeOff, Loader2, Shield } from 'lucide-react';
 
+import { useAuth } from '../context/AuthContext';
+
 const Login = () => {
+    const { login: authLogin } = useAuth();
     const [userType, setUserType] = useState('vendor');
     const [formData, setFormData] = useState({ userId: '', password: '' });
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const navigate = useNavigate();
+    const location = useLocation();
+
+    const from = location.state?.from?.pathname;
 
     // Clear error and form data when switching user types
     useEffect(() => {
@@ -30,18 +36,11 @@ const Login = () => {
         setError('');
         setLoading(true);
 
-        const endpoints = {
-            vendor: '/api/vendor/login',
-            supplier: '/api/supplier/login',
-            admin: '/api/admin/login'
-        };
-        const endpoint = endpoints[userType];
-
         try {
-            const response = await fetch(endpoint, {
+            const response = await fetch('/api/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(formData),
+                body: JSON.stringify({ ...formData, role: userType }),
             });
 
             let data;
@@ -55,15 +54,16 @@ const Login = () => {
                 throw new Error(data.error || 'Login failed');
             }
 
-            localStorage.setItem('user', JSON.stringify(data));
-            localStorage.setItem('userType', userType);
+            authLogin(data.user, data.user.role, data.accessToken);
 
             const dashboards = {
                 vendor: '/dashboard/vendor',
                 supplier: '/dashboard/supplier',
                 admin: '/dashboard/admin'
             };
-            navigate(dashboards[userType]);
+
+            const destination = from || dashboards[data.user.role];
+            navigate(destination, { replace: true });
         } catch (err) {
             setError(err.message);
         } finally {
@@ -181,9 +181,9 @@ const Login = () => {
                 {userType !== 'admin' && (
                     <p className="text-center text-sm text-gray-500">
                         Don't have an account?{' '}
-                        <a href={isVendor ? '/register/vendor' : '/register/supplier'} className={`font-medium ${isVendor ? 'text-orange-600 hover:text-orange-500' : 'text-blue-600 hover:text-blue-500'} transition-colors`}>
+                        <Link to={isVendor ? '/register/vendor' : '/register/supplier'} className={`font-medium ${isVendor ? 'text-orange-600 hover:text-orange-500' : 'text-blue-600 hover:text-blue-500'} transition-colors`}>
                             Register here
-                        </a>
+                        </Link>
                     </p>
                 )}
             </div>

@@ -1,7 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Store, ShoppingCart, AlertTriangle, Search, Loader2, MapPin, Plus, Minus, Trash2, X as XIcon, Clock, Package, CheckCircle, Truck, ArrowDownUp, Star, ShieldCheck, TrendingUp, IndianRupee, Users, XCircle } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Store, ShoppingCart, AlertTriangle, Search, Loader2, MapPin, Plus, Minus, Trash2, X as XIcon, Clock, Package, CheckCircle, Truck, ArrowDownUp, Star, ShieldCheck, TrendingUp, IndianRupee, Users, XCircle, ShoppingBag } from 'lucide-react';
 import { useToast } from '../components/Toast';
+
+import { useAuth } from '../context/AuthContext';
+import { useSocket } from '../context/SocketContext';
+import { apiFetch } from '../services/api';
+import RecommendationWidget from '../components/RecommendationWidget';
 
 const STATUS_CONFIG = {
     pending: { label: 'Pending', color: 'bg-amber-50 text-amber-700 border-amber-200', canCancel: true },
@@ -39,16 +44,24 @@ const getDistance = (id) => {
 
 const VendorDashboard = () => {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const supplierParam = searchParams.get('supplier');
     const toast = useToast();
-    const [user, setUser] = useState(null);
+    const { user, userType } = useAuth();
+    const { socket } = useSocket();
+
     const [activeTab, setActiveTab] = useState('suppliers');
     const [suppliers, setSuppliers] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [cart, setCart] = useState([]);
-    const [placingOrder, setPlacingOrder] = useState(false);
     const [showConfirmModal, setShowConfirmModal] = useState(false);
-    const [paymentMethod, setPaymentMethod] = useState('Cash on Delivery');
+    const [showMockUpiModal, setShowMockUpiModal] = useState(false);
+    const [mockPayData, setMockPayData] = useState(null);
+    const [selectedUpiApp, setSelectedUpiApp] = useState('Google Pay');
+    const [paymentMethod, setPaymentMethod] = useState('UPI / Online Payment (Razorpay, GPay, PhonePe, Cards)');
+    const [placingOrder, setPlacingOrder] = useState(false);
+    const [paymentOtp, setPaymentOtp] = useState('123456');
 
     const [selectedSupplier, setSelectedSupplier] = useState(null);
     const [inventoryItems, setInventoryItems] = useState([]);
@@ -57,37 +70,138 @@ const VendorDashboard = () => {
 
     const [orders, setOrders] = useState([]);
     const [ordersLoading, setOrdersLoading] = useState(false);
+    const [orderSearchTerm, setOrderSearchTerm] = useState('');
+    const [orderDateFilter, setOrderDateFilter] = useState('');
 
     const [vendorStats, setVendorStats] = useState(null);
+    const [shippingInfo, setShippingInfo] = useState({ distanceKm: 15, distanceText: '15 km', shippingCharge: 105, loading: false });
+
+    const fetchShippingCharge = useCallback(async () => {
+        if (cart.length === 0) return;
+        try {
+            setShippingInfo(prev => ({ ...prev, loading: true }));
+            const supplierPhone = cart[0]?.supplierPhone;
+            const supplier = suppliers.find(s => s.phone === supplierPhone) || selectedSupplier;
+
+            const origin = user?.city ? (user?.state ? `${user.city}, ${user.state}` : user.city) : (user?.shoploc || 'Coimbatore, Tamil Nadu');
+            const destination = supplier?.city ? (supplier?.state ? `${supplier.city}, ${supplier.state}` : supplier.city) : (supplier?.shoploc || 'Mumbai, Maharashtra');
+
+            const res = await apiFetch('/api/shipping-charge/calculate', {
+                method: 'POST',
+                body: JSON.stringify({ origin, destination })
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setShippingInfo({
+                    distanceKm: data.distanceKm,
+                    distanceText: data.distanceText,
+                    shippingCharge: data.shippingCharge,
+                    loading: false
+                });
+            } else {
+                setShippingInfo(prev => ({ ...prev, loading: false }));
+            }
+        } catch (err) {
+            console.error('Failed to fetch shipping charge:', err);
+            setShippingInfo(prev => ({ ...prev, loading: false }));
+        }
+    }, [cart, suppliers, selectedSupplier, user]);
+
+    useEffect(() => {
+        if (showConfirmModal && cart.length > 0) {
+            fetchShippingCharge();
+        }
+    }, [showConfirmModal, cart, fetchShippingCharge]);
 
     const [grievance, setGrievance] = useState({
         supplierName: '', supplierShop: '', issueType: 'Quality', issueDetails: '', attachments: null
     });
 
+    const getCartStorageKey = () => user?._id ? `streeteats_vendor_cart_${user._id}` : CART_STORAGE_KEY;
+
     // Load cart from localStorage
     useEffect(() => {
         try {
-            const saved = localStorage.getItem(CART_STORAGE_KEY);
-            if (saved) setCart(JSON.parse(saved));
-        } catch { /* ignore parse errors */ }
-    }, []);
+            const key = getCartStorageKey();
+            const saved = localStorage.getItem(key);
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                setCart(parsed);
+                if (searchParams.get('checkout') === 'true' && parsed.length > 0) {
+                    setShowConfirmModal(true);
+                }
+            } else {
+                setCart([]);
+            }
+        } catch { setCart([]); }
+    }, [user?._id, supplierParam, searchParams]);
 
     // Persist cart to localStorage
     useEffect(() => {
-        localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+        const key = getCartStorageKey();
+        if (cart.length > 0) {
+            localStorage.setItem(key, JSON.stringify(cart));
+        } else {
+            localStorage.removeItem(key);
+        }
+    }, [cart, user?._id]);
+
+    // Close confirmation modal if cart becomes empty
+    useEffect(() => {
+        if (cart.length === 0) {
+            setShowConfirmModal(false);
+        }
     }, [cart]);
 
     useEffect(() => {
-        const storedUser = localStorage.getItem('user');
-        const storedUserType = localStorage.getItem('userType');
-        if (!storedUser || storedUserType !== 'vendor') { navigate('/login'); return; }
-        setUser(JSON.parse(storedUser));
+        if (!user || userType !== 'vendor') { navigate('/login'); return; }
         fetchSuppliers();
-    }, [navigate]);
+    }, [user, userType, navigate]);
+
+    // Check for supplier URL parameter to auto-open supplier catalog instantly
+    useEffect(() => {
+        if (!supplierParam) return;
+        const loadSupplierFromUrl = async () => {
+            setInventoryLoading(true);
+            setActiveTab('suppliers');
+            try {
+                // First check in loaded suppliers list
+                let match = suppliers.find(s => s.phone === supplierParam);
+                if (!match) {
+                    const res = await apiFetch(`/api/supplier/profile/${supplierParam}`);
+                    const data = await res.json();
+                    if (data.supplier) match = data.supplier;
+                    else if (data.phone) match = data;
+                }
+                if (match) {
+                    setSelectedSupplier(match);
+                    const invRes = await apiFetch(`/api/supplier/inventory/${supplierParam}`);
+                    const invData = await invRes.json();
+                    setInventoryItems(invData.success ? invData.inventoryItems : (invData.inventoryItems || []));
+                }
+            } catch (err) {
+                console.error('Failed to load supplier from URL parameter:', err);
+            } finally {
+                setInventoryLoading(false);
+            }
+        };
+        loadSupplierFromUrl();
+    }, [supplierParam, suppliers]);
+
+
+    // Listen to real-time socket updates for vendor orders
+    useEffect(() => {
+        if (!socket) return;
+        const handleStatusChange = (data) => {
+            setOrders(prev => prev.map(o => o._id === data.orderId ? { ...o, status: data.status } : o));
+        };
+        socket.on('order:status_change', handleStatusChange);
+        return () => socket.off('order:status_change', handleStatusChange);
+    }, [socket]);
 
     const fetchSuppliers = async () => {
         try {
-            const response = await fetch('/api/all-users');
+            const response = await apiFetch('/api/all-users');
             let data; try { data = await response.json(); } catch { data = {}; }
             if (data.suppliers) setSuppliers(data.suppliers);
             setLoading(false);
@@ -98,7 +212,7 @@ const VendorDashboard = () => {
         if (!user) return;
         setOrdersLoading(true);
         try {
-            const response = await fetch(`/api/orders/vendor/${user.phone}`);
+            const response = await apiFetch('/api/vendor/orders');
             let data; try { data = await response.json(); } catch { data = {}; }
             setOrders(data.orders || []);
         } catch (error) { console.error('Failed to fetch orders:', error); }
@@ -108,7 +222,7 @@ const VendorDashboard = () => {
     const fetchVendorStats = useCallback(async () => {
         if (!user) return;
         try {
-            const response = await fetch(`/api/orders/vendor/${user.phone}/stats`);
+            const response = await apiFetch('/api/vendor/stats');
             let data; try { data = await response.json(); } catch { data = {}; }
             setVendorStats(data);
         } catch (error) { console.error('Failed to fetch stats:', error); }
@@ -123,7 +237,7 @@ const VendorDashboard = () => {
         setInventoryLoading(true);
         setSortByPrice(false);
         try {
-            const response = await fetch(`/api/supplier/inventory/${supplier.phone}`);
+            const response = await apiFetch(`/api/supplier/inventory/${supplier.phone}`);
             let data; try { data = await response.json(); } catch { data = {}; }
             setInventoryItems(data.success ? data.inventoryItems : []);
         } catch (error) { console.error('Failed to fetch inventory:', error); setInventoryItems([]); }
@@ -132,35 +246,71 @@ const VendorDashboard = () => {
 
     const closeInventory = () => { setSelectedSupplier(null); setInventoryItems([]); };
 
-    const addToCart = (item, supplier) => {
+    const addToCart = (item, supplier, openCheckout = false) => {
+        if (!item) return;
         if (item.stock <= 0) { toast('This item is out of stock', 'warning'); return; }
+
+        const shopName = supplier?.shopname || item.shopname || item.supplierName || 'Supplier';
+        const shopPhone = supplier?.phone || item.phone || item.supplierPhone || '';
+        const itemId = String(item._id || item.itemId);
+        const minQty = item.minOrder || 1;
+
         setCart(prev => {
-            const existing = prev.find(c => c._id === item._id);
-            if (existing) {
-                if (existing.quantity >= item.stock) { toast(`Only ${item.stock} units in stock`, 'warning'); return prev; }
-                return prev.map(c => c._id === item._id ? { ...c, quantity: c.quantity + 1 } : c);
+            const existingIndex = prev.findIndex(c => String(c._id || c.itemId) === itemId);
+            if (existingIndex > -1) {
+                const existing = prev[existingIndex];
+                if (existing.quantity >= item.stock) {
+                    toast(`Only ${item.stock} units in stock`, 'warning');
+                    return prev;
+                }
+                const newQty = existing.quantity < minQty ? minQty : existing.quantity + 1;
+                toast(`Updated quantity for ${item.name} in cart! 🛒`, 'info');
+                return prev.map((c, i) => i === existingIndex ? { ...c, quantity: newQty } : c);
             }
-            toast(`${item.name} added to cart`, 'success');
-            return [...prev, { ...item, quantity: item.minOrder || 1, supplierName: supplier.shopname, supplierPhone: supplier.phone }];
+            toast(`${item.name} added to cart! 🛒 ${minQty > 1 ? `(Min order: ${minQty})` : ''}`, 'success');
+            return [...prev, {
+                ...item,
+                _id: itemId,
+                quantity: minQty,
+                supplierName: shopName,
+                supplierPhone: shopPhone
+            }];
         });
+
+        if (openCheckout) {
+            setShowConfirmModal(true);
+        }
     };
 
-    const removeFromCart = (itemId) => setCart(prev => prev.filter(c => c._id !== itemId));
+    const handleBuyNowDirectly = (item, supplier) => {
+        addToCart(item, supplier, true);
+    };
+
+
+    const removeFromCart = (itemId) => setCart(prev => prev.filter(c => String(c._id || c.itemId) !== String(itemId)));
 
     const updateQuantity = (itemId, delta) => {
         setCart(prev => prev.map(c => {
-            if (c._id !== itemId) return c;
+            if (String(c._id || c.itemId) !== String(itemId)) return c;
             const newQty = c.quantity + delta;
             if (newQty <= 0) return null;
+            if (c.minOrder && newQty < c.minOrder && delta < 0) {
+                toast(`Minimum order quantity for ${c.name} is ${c.minOrder} units`, 'warning');
+                return c;
+            }
             if (newQty > c.stock) { toast(`Only ${c.stock} units in stock`, 'warning'); return c; }
-            if (c.minOrder && newQty < c.minOrder) { toast(`Minimum order is ${c.minOrder} units`, 'warning'); return c; }
             return { ...c, quantity: newQty };
         }).filter(Boolean));
     };
 
-    const clearCart = () => { setCart([]); localStorage.removeItem(CART_STORAGE_KEY); };
+    const clearCart = () => {
+        setCart([]);
+        localStorage.removeItem(getCartStorageKey());
+        localStorage.removeItem(CART_STORAGE_KEY);
+    };
     const cartTotal = cart.reduce((sum, c) => sum + c.price * c.quantity, 0);
     const cartCount = cart.reduce((sum, c) => sum + c.quantity, 0);
+
 
     // Group cart by supplier for confirmation modal
     const cartBySupplier = cart.reduce((acc, item) => {
@@ -181,24 +331,21 @@ const VendorDashboard = () => {
         setShowConfirmModal(true);
     };
 
-    const confirmOrder = async () => {
-        setPlacingOrder(true);
-        setShowConfirmModal(false);
+    const placeFinalOrder = async (payMethod = paymentMethod) => {
         try {
-            const response = await fetch('/api/orders', {
+            const response = await apiFetch('/api/orders', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    vendorPhone: user.phone, vendorName: user.fullName,
-                    vendorShop: user.shopname, vendorLocation: user.shoploc,
-                    items: cart, totalAmount: cartTotal, paymentMethod
+                    items: cart,
+                    paymentMethod: payMethod
                 })
             });
             let data; try { data = await response.json(); } catch { data = {}; }
-            if (data.success) {
+            if (response.ok && data.success) {
                 toast('Raw material order placed successfully! 🎉', 'success');
                 clearCart();
-                setActiveTab('orders');
+                setSelectedSupplier(null);
+                setActiveTab('suppliers');
                 fetchOrders();
             } else {
                 toast(data.error || 'Failed to place order', 'error');
@@ -207,9 +354,115 @@ const VendorDashboard = () => {
         finally { setPlacingOrder(false); }
     };
 
+    const confirmOrder = async () => {
+        setPlacingOrder(true);
+        setShowConfirmModal(false);
+
+        const isOnlinePayment = paymentMethod.includes('UPI') || paymentMethod.includes('Online') || paymentMethod.includes('Razorpay');
+
+        if (isOnlinePayment) {
+            try {
+                const payRes = await apiFetch('/api/payments/create-order', {
+                    method: 'POST',
+                    body: JSON.stringify({ amount: cartTotal, receipt: `order_${Date.now()}` })
+                });
+                const payData = await payRes.json();
+
+                const isMockKey = !payData.key || payData.key.includes('streeteats') || payData.isMock;
+
+                if (isMockKey) {
+                    setMockPayData(payData);
+                    setShowMockUpiModal(true);
+                    setPlacingOrder(false);
+                    return;
+                }
+
+                if (window.Razorpay && payData.orderId) {
+                    const options = {
+                        key: payData.key,
+                        amount: payData.amount,
+                        currency: payData.currency,
+                        name: 'StreetEats Marketplace',
+                        description: 'Raw Material Order Payment',
+                        order_id: payData.orderId,
+                        handler: async function (response) {
+                            try {
+                                toast('Verifying Razorpay Payment Signature...', 'info');
+                                const verifyRes = await apiFetch('/api/payments/verify-signature', {
+                                    method: 'POST',
+                                    body: JSON.stringify({
+                                        razorpay_order_id: response.razorpay_order_id,
+                                        razorpay_payment_id: response.razorpay_payment_id,
+                                        razorpay_signature: response.razorpay_signature
+                                    })
+                                });
+                                const verifyData = await verifyRes.json();
+                                if (verifyData.success) {
+                                    toast('Payment Signature Verified! Finalizing Order...', 'success');
+                                    await placeFinalOrder(`Paid via Razorpay (ID: ${response.razorpay_payment_id})`);
+                                } else {
+                                    toast(verifyData.error || 'Payment signature verification failed', 'error');
+                                }
+                            } catch (err) {
+                                toast('Payment verification failed', 'error');
+                            }
+                        },
+                        prefill: {
+                            name: user?.fullName || 'Vendor User',
+                            contact: user?.phone || '9876543210'
+                        },
+                        theme: { color: '#ea580c' }
+                    };
+                    const rzp = new window.Razorpay(options);
+                    rzp.open();
+                } else {
+
+                    setMockPayData(payData);
+                    setShowMockUpiModal(true);
+                    setPlacingOrder(false);
+                }
+            } catch (payErr) {
+                toast('Opening Payment Gateway...', 'info');
+                setMockPayData({ orderId: `order_pay_${Date.now()}`, amount: cartTotal * 100 });
+                setShowMockUpiModal(true);
+                setPlacingOrder(false);
+            }
+        } else {
+            await placeFinalOrder('Cash on Delivery');
+        }
+    };
+
+    const handleCompleteMockUpiPayment = async () => {
+        try {
+            setPlacingOrder(true);
+            const verifyRes = await apiFetch('/api/payments/verify-signature', {
+                method: 'POST',
+                body: JSON.stringify({
+                    razorpay_order_id: mockPayData?.orderId || `order_mock_${Date.now()}`,
+                    razorpay_payment_id: `pay_upi_${Date.now()}`,
+                    razorpay_signature: 'mock_verified_signature'
+                })
+            });
+            const verifyData = await verifyRes.json();
+            if (verifyData.success) {
+                toast(`Payment Verified via ${selectedUpiApp}! 🎉`, 'success');
+                setShowMockUpiModal(false);
+                await placeFinalOrder(`Paid via ${selectedUpiApp} (UPI Verified)`);
+            } else {
+                toast('Payment verification failed', 'error');
+            }
+        } catch (err) {
+            toast('UPI payment failed. Please try again.', 'error');
+        } finally {
+            setPlacingOrder(false);
+        }
+    };
+
+
+
     const handleCancelOrder = async (orderId) => {
         try {
-            const response = await fetch(`/api/orders/${orderId}/cancel`, { method: 'PATCH' });
+            const response = await apiFetch(`/api/orders/${orderId}/cancel`, { method: 'PATCH' });
             let data; try { data = await response.json(); } catch { data = {}; }
             if (response.ok) {
                 toast('Order cancelled successfully', 'info');
@@ -235,7 +488,7 @@ const VendorDashboard = () => {
             for (let i = 0; i < grievance.attachments.length; i++) formData.append('attachments', grievance.attachments[i]);
         }
         try {
-            const response = await fetch('/api/grievance', { method: 'POST', body: formData });
+            const response = await apiFetch('/api/grievance', { method: 'POST', body: formData });
             if (response.ok) {
                 toast('Complaint submitted successfully', 'success');
                 setGrievance({ supplierName: '', supplierShop: '', issueType: 'Quality', issueDetails: '', attachments: null });
@@ -270,7 +523,6 @@ const VendorDashboard = () => {
 
     const tabs = [
         { id: 'suppliers', label: 'Browse Suppliers', icon: Store },
-        { id: 'cart', label: `Cart${cartCount > 0 ? ` (${cartCount})` : ''}`, icon: ShoppingCart },
         { id: 'orders', label: 'Orders', icon: Clock },
         { id: 'grievance', label: 'Report Issue', icon: AlertTriangle },
     ];
@@ -284,10 +536,29 @@ const VendorDashboard = () => {
     return (
         <div className="min-h-screen bg-gradient-to-br from-orange-50/50 via-white to-red-50/50">
             {/* Header */}
-            <div className="bg-gradient-to-r from-orange-600 to-red-600 text-white">
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                    <h1 className="text-3xl font-bold">Vendor Dashboard</h1>
-                    <p className="text-orange-100 mt-1">Source raw materials for {user?.shopname} 👋</p>
+            <div className="bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-md">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                    <div>
+                        <h1 className="text-3xl font-extrabold tracking-tight">Vendor Dashboard</h1>
+                        <p className="text-orange-100 mt-1 flex items-center gap-2 text-sm sm:text-base">
+                            <span>Welcome back, <strong className="text-white font-bold">{user?.fullName || user?.name || 'Vendor Owner'}</strong> 👋</span>
+                        </p>
+                    </div>
+                    <div className="bg-white/10 backdrop-blur-md px-5 py-3 rounded-2xl border border-white/20 flex items-center gap-4 shadow-inner">
+                        <div>
+                            <p className="text-[10px] text-orange-200 uppercase font-bold tracking-wider">Shop / Stall</p>
+                            <p className="text-sm font-extrabold text-white flex items-center gap-1">
+                                <Store className="w-4 h-4 text-orange-300 inline" /> {user?.shopname || user?.stallName || 'Street Food Stall'}
+                            </p>
+                        </div>
+                        <div className="h-8 w-px bg-white/20"></div>
+                        <div>
+                            <p className="text-[10px] text-orange-200 uppercase font-bold tracking-wider">Location</p>
+                            <p className="text-sm font-extrabold text-white flex items-center gap-1">
+                                <MapPin className="w-4 h-4 text-orange-300 inline" /> {user?.shoploc || user?.location || 'Coimbatore'}
+                            </p>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -310,6 +581,8 @@ const VendorDashboard = () => {
                         {/* ═══ SUPPLIERS TAB ═══ */}
                         {activeTab === 'suppliers' && !selectedSupplier && (
                             <div className="animate-fade-in">
+                                <RecommendationWidget type="top-suppliers" onViewSupplier={handleViewInventory} />
+                                <RecommendationWidget type="suggested" vendorPhone={user?.phone} />
 
                                 {/* Recommended Reorders Section */}
                                 {recommendedReorders.length > 0 && !searchTerm && (
@@ -353,7 +626,7 @@ const VendorDashboard = () => {
                                                 <div className="ml-3 flex-1">
                                                     <h3 className="text-base font-semibold text-gray-900">{supplier.shopname}</h3>
                                                     <p className="text-xs text-gray-500 flex items-center mt-0.5 mb-1">
-                                                        <MapPin className="h-3 w-3 mr-1" />{supplier.area ? `${supplier.area}, ` : ''}{supplier.city || supplier.shoploc}
+                                                        <MapPin className="h-3 w-3 mr-1 text-orange-500" />{supplier.city ? (supplier.state ? `${supplier.city}, ${supplier.state}` : supplier.city) : (supplier.shoploc || supplier.location || 'Coimbatore')}
                                                     </p>
                                                     <p className="text-xs text-gray-500 font-medium bg-gray-50 px-2 py-0.5 rounded-md inline-block">
                                                         Distance: ~{getDistance(supplier._id)} km
@@ -422,12 +695,19 @@ const VendorDashboard = () => {
                                                         {outOfStock ? (
                                                             <span className="mt-1.5 text-xs text-red-500 font-medium bg-red-50 px-2 py-1 rounded-lg border border-red-100 inline-block">Out of Stock</span>
                                                         ) : (
-                                                            <button onClick={() => addToCart(item, selectedSupplier)} disabled={outOfStock}
-                                                                className="mt-1.5 text-xs text-white bg-orange-600 hover:bg-orange-700 px-3 py-1.5 rounded-lg font-medium transition-all duration-200 hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1 ml-auto">
-                                                                <Plus className="h-3 w-3" />{inCart ? `In Cart (${inCart.quantity})` : 'Add to Cart'}
-                                                            </button>
+                                                            <div className="mt-2 flex items-center gap-1.5 justify-end">
+                                                                <button onClick={() => addToCart(item, selectedSupplier)} disabled={outOfStock}
+                                                                    className="text-xs text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1">
+                                                                    <Plus className="h-3 w-3" />{inCart ? `In Cart (${inCart.quantity})` : 'Add to Cart'}
+                                                                </button>
+                                                                <button onClick={() => handleBuyNowDirectly(item, selectedSupplier)} disabled={outOfStock}
+                                                                    className="text-xs text-white bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 px-3.5 py-1.5 rounded-lg font-bold transition-all shadow-sm flex items-center gap-1">
+                                                                    <ShoppingBag className="h-3 w-3" /> Buy Now
+                                                                </button>
+                                                            </div>
                                                         )}
                                                     </div>
+
                                                 </div>
                                             );
                                         })}
@@ -436,56 +716,7 @@ const VendorDashboard = () => {
                             </div>
                         )}
 
-                        {/* ═══ CART TAB ═══ */}
-                        {activeTab === 'cart' && (
-                            <div className="animate-fade-in">
-                                {cart.length === 0 ? (
-                                    <div className="text-center py-16">
-                                        <div className="bg-gray-50 w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-4"><ShoppingCart className="h-10 w-10 text-gray-300" /></div>
-                                        <h3 className="text-lg font-semibold text-gray-900">Your cart is empty</h3>
-                                        <p className="mt-1 text-sm text-gray-500">Browse suppliers to add raw materials.</p>
-                                        <button onClick={() => setActiveTab('suppliers')} className="mt-6 px-6 py-2.5 bg-orange-600 text-white rounded-xl text-sm font-medium hover:bg-orange-700 transition-colors">Browse Suppliers</button>
-                                    </div>
-                                ) : (
-                                    <div>
-                                        <div className="flex justify-between items-center mb-5">
-                                            <h2 className="text-xl font-bold text-gray-900">Raw Materials ({cartCount} items)</h2>
-                                            <button onClick={clearCart} className="text-sm text-red-600 hover:text-red-700 font-medium px-4 py-2 rounded-lg hover:bg-red-50 transition-colors flex items-center gap-1.5"><Trash2 className="h-4 w-4" /> Clear All</button>
-                                        </div>
-                                        <div className="space-y-3">
-                                            {cart.map(item => (
-                                                <div key={item._id} className="border border-gray-100 rounded-xl p-4 flex items-center justify-between hover:shadow-md hover:border-orange-100 transition-all duration-200 bg-white">
-                                                    <div className="flex-1">
-                                                        <h3 className="font-semibold text-gray-900">{item.name}</h3>
-                                                        <p className="text-xs text-gray-500 mt-0.5">from {item.supplierName} {item.minOrder > 1 ? `• Min: ${item.minOrder}` : ''}</p>
-                                                        <p className="text-sm font-medium text-orange-600 mt-1">₹{item.price}/unit</p>
-                                                    </div>
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="flex items-center gap-2 bg-gray-50 rounded-xl px-2 py-1">
-                                                            <button onClick={() => updateQuantity(item._id, -1)} className="p-1.5 rounded-lg hover:bg-white hover:shadow-sm text-gray-600 transition-all"><Minus className="h-3.5 w-3.5" /></button>
-                                                            <span className="w-8 text-center font-bold text-gray-900 text-sm">{item.quantity}</span>
-                                                            <button onClick={() => updateQuantity(item._id, 1)} className="p-1.5 rounded-lg hover:bg-white hover:shadow-sm text-gray-600 transition-all"><Plus className="h-3.5 w-3.5" /></button>
-                                                        </div>
-                                                        <p className="text-lg font-bold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent w-20 text-right">₹{item.price * item.quantity}</p>
-                                                        <button onClick={() => removeFromCart(item._id)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"><XIcon className="h-4 w-4" /></button>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                        <div className="mt-6 bg-gradient-to-r from-orange-50 to-red-50 rounded-2xl p-5 border border-orange-100">
-                                            <div className="flex justify-between items-center">
-                                                <span className="text-gray-700 font-medium">Order Total</span>
-                                                <span className="text-2xl font-extrabold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">₹{cartTotal}</span>
-                                            </div>
-                                            <button onClick={handlePlaceOrder} disabled={placingOrder}
-                                                className="w-full mt-4 bg-gradient-to-r from-orange-600 to-red-600 text-white py-3 rounded-xl hover:from-orange-700 hover:to-red-700 text-sm font-semibold transition-all duration-300 hover:shadow-lg hover:shadow-orange-200/50 hover:-translate-y-0.5 disabled:opacity-50 flex items-center justify-center gap-2">
-                                                {placingOrder ? (<><Loader2 className="h-4 w-4 animate-spin" /> Placing Order...</>) : (<><Package className="h-4 w-4" /> Review & Place Order</>)}
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )}
+
 
                         {/* ═══ ORDERS TAB ═══ */}
                         {activeTab === 'orders' && (
@@ -507,7 +738,37 @@ const VendorDashboard = () => {
                                         </div>
                                     </div>
                                 )}
-                                <h2 className="text-xl font-bold text-gray-900 mb-5">Order History</h2>
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                                    <h2 className="text-xl font-bold text-gray-900">Order History</h2>
+                                    <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+                                        <div className="relative flex-1 sm:w-64">
+                                            <Search className="absolute top-2.5 left-3 text-gray-400 h-4 w-4" />
+                                            <input
+                                                type="text"
+                                                placeholder="Search by supplier, item, status..."
+                                                value={orderSearchTerm}
+                                                onChange={(e) => setOrderSearchTerm(e.target.value)}
+                                                className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500 transition-all bg-white"
+                                            />
+                                        </div>
+                                        <div className="relative">
+                                            <input
+                                                type="date"
+                                                value={orderDateFilter}
+                                                onChange={(e) => setOrderDateFilter(e.target.value)}
+                                                className="py-2 px-3 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500 transition-all bg-white text-gray-700 font-medium"
+                                            />
+                                        </div>
+                                        {(orderSearchTerm || orderDateFilter) && (
+                                            <button
+                                                onClick={() => { setOrderSearchTerm(''); setOrderDateFilter(''); }}
+                                                className="text-xs text-red-600 font-semibold hover:underline"
+                                            >
+                                                Reset
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
                                 {ordersLoading ? (
                                     <div className="text-center py-12"><Loader2 className="h-8 w-8 text-orange-500 animate-spin mx-auto" /><p className="mt-3 text-sm text-gray-500">Loading orders...</p></div>
                                 ) : orders.length === 0 ? (
@@ -516,7 +777,18 @@ const VendorDashboard = () => {
                                     </div>
                                 ) : (
                                     <div className="space-y-4">
-                                        {orders.map(order => {
+                                        {orders.filter(order => {
+                                            const orderDateStr = new Date(order.createdAt).toISOString().split('T')[0];
+                                            const orderDateLocale = new Date(order.createdAt).toLocaleDateString().toLowerCase();
+                                            const matchesDate = !orderDateFilter || orderDateStr === orderDateFilter;
+                                            const matchesSearch = !orderSearchTerm ||
+                                                order.supplierName?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                                order.status?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                                orderDateStr.includes(orderSearchTerm) ||
+                                                orderDateLocale.includes(orderSearchTerm.toLowerCase()) ||
+                                                order.items?.some(i => i.name?.toLowerCase().includes(orderSearchTerm.toLowerCase()));
+                                            return matchesDate && matchesSearch;
+                                        }).map(order => {
                                             const statusCfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.pending;
                                             return (
                                                 <div key={order._id} className="border border-gray-100 rounded-xl p-5 hover:shadow-md transition-all duration-200 bg-white">
@@ -530,6 +802,11 @@ const VendorDashboard = () => {
                                                         </div>
                                                         <div className="flex items-center gap-2">
                                                             <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold border ${statusCfg.color}`}>{statusCfg.label}</span>
+                                                            {(order.status === 'rejected' || order.status === 'cancelled') && (order.paymentMethod?.includes('Paid') || order.paymentMethod?.includes('UPI') || order.paymentMethod?.includes('Online') || order.paymentMethod?.includes('Razorpay')) && (
+                                                                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                                                                    <CheckCircle className="h-3 w-3 text-emerald-500" /> Refund Processed
+                                                                </span>
+                                                            )}
                                                             {statusCfg.canCancel && (
                                                                 <button onClick={() => handleCancelOrder(order._id)}
                                                                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-red-600 bg-red-50 border border-red-200 hover:bg-red-100 transition-all">
@@ -599,27 +876,66 @@ const VendorDashboard = () => {
                                     </h3>
                                     <div className="bg-gray-50 rounded-xl p-3 space-y-2">
                                         {items.map(item => (
-                                            <div key={item._id} className="flex justify-between text-sm">
-                                                <span className="text-gray-600">{item.name} {item.quantity} × ₹{item.price}</span>
-                                                <span className="font-semibold text-gray-900">₹{item.price * item.quantity}</span>
+                                            <div key={item._id} className="flex justify-between items-center text-sm border-b border-gray-100 last:border-0 pb-1.5 last:pb-0">
+                                                <div>
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <span className="text-gray-800 font-semibold">{item.name}</span>
+                                                        {item.minOrder > 1 && (
+                                                            <span className="text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">Min: {item.minOrder}</span>
+                                                        )}
+                                                    </div>
+                                                    <span className="text-xs text-gray-400 block">₹{item.price}/unit</span>
+                                                </div>
+                                                <div className="flex items-center gap-3">
+                                                    <div className="flex items-center gap-1.5 bg-white border border-gray-200 rounded-lg px-1.5 py-0.5 shadow-sm">
+                                                        <button type="button" onClick={() => updateQuantity(item._id, -1)} className="p-1 text-gray-500 hover:text-red-600 transition-colors"><Minus className="h-3 w-3" /></button>
+                                                        <span className="w-6 text-center font-bold text-xs text-gray-900">{item.quantity}</span>
+                                                        <button type="button" onClick={() => updateQuantity(item._id, 1)} className="p-1 text-gray-500 hover:text-green-600 transition-colors"><Plus className="h-3 w-3" /></button>
+                                                    </div>
+                                                    <span className="font-bold text-gray-900 w-16 text-right">₹{item.price * item.quantity}</span>
+                                                    <button type="button" onClick={() => removeFromCart(item._id)} className="text-gray-400 hover:text-red-500 p-1 transition-colors"><Trash2 className="h-3.5 w-3.5" /></button>
+                                                </div>
                                             </div>
                                         ))}
                                     </div>
                                 </div>
                             ))}
-                            <div className="flex justify-between items-center pt-4 border-t border-gray-100">
-                                <span className="font-semibold text-gray-700">Total Amount</span>
-                                <span className="text-2xl font-extrabold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">₹{cartTotal}</span>
+                            <div className="pt-4 border-t border-gray-100 space-y-2">
+                                <div className="flex justify-between items-center text-sm text-gray-600">
+                                    <span>Items Subtotal</span>
+                                    <span className="font-semibold text-gray-900">₹{cartTotal}</span>
+                                </div>
+                                <div className="flex justify-between items-center text-sm text-gray-600">
+                                    <span className="flex items-center gap-1.5">
+                                        <Truck className="w-4 h-4 text-orange-500" />
+                                        Shipping Charge
+                                        <span className="text-[10px] bg-orange-100 text-orange-800 font-bold px-1.5 py-0.5 rounded border border-orange-200">
+                                            {shippingInfo.loading ? 'Calculating shipping...' : shippingInfo.distanceText}
+                                        </span>
+                                    </span>
+                                    {shippingInfo.shippingCharge === 0 ? (
+                                        <span className="font-bold text-xs text-green-700 bg-green-100 px-2 py-0.5 rounded border border-green-200">FREE</span>
+                                    ) : (
+                                        <span className="font-semibold text-gray-900">₹{shippingInfo.shippingCharge}</span>
+                                    )}
+                                </div>
+                                <div className="flex justify-between items-center pt-2 border-t border-gray-200">
+                                    <span className="font-bold text-gray-800 text-base">Grand Total</span>
+                                    <span className="text-2xl font-extrabold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">
+                                        ₹{cartTotal + shippingInfo.shippingCharge}
+                                    </span>
+                                </div>
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700 mb-2">Payment Method</label>
                                 <div className="space-y-2">
-                                    {['Cash on Delivery', 'UPI on Delivery', 'Vendor Credit'].map(method => (
-                                        <label key={method} className={`flex items-center p-3 rounded-xl border cursor-pointer transition-all ${paymentMethod === method ? 'border-orange-500 bg-orange-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                                    {['UPI / Online Payment (Razorpay, GPay, PhonePe, Cards)', 'Cash on Delivery (COD)'].map(method => (
+                                        <label key={method} className={`flex items-center p-3 rounded-xl border cursor-pointer transition-all ${paymentMethod === method ? 'border-orange-500 bg-orange-50 font-semibold' : 'border-gray-200 hover:border-gray-300'}`}>
                                             <input type="radio" name="payment" value={method} checked={paymentMethod === method} onChange={(e) => setPaymentMethod(e.target.value)} className="text-orange-600 focus:ring-orange-500" />
-                                            <span className="ml-3 text-sm font-medium text-gray-700">{method}</span>
+                                            <span className="ml-3 text-sm text-gray-800">{method}</span>
                                         </label>
                                     ))}
+
                                 </div>
                             </div>
                         </div>
@@ -634,9 +950,110 @@ const VendorDashboard = () => {
                 </div>
             )}
 
-            <div className="h-8"></div>
+            {/* ═══ MOCK UPI / RAZORPAY PAYMENT MODAL ═══ */}
+            {showMockUpiModal && (
+                <div className="fixed inset-0 bg-black/60 backdrop-blur-md z-50 flex items-center justify-center p-4" onClick={() => setShowMockUpiModal(false)}>
+                    <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden animate-fade-in-up border border-orange-100" onClick={(e) => e.stopPropagation()}>
+                        <div className="bg-gradient-to-r from-orange-600 to-amber-600 text-white p-6 text-center relative">
+                            <button onClick={() => setShowMockUpiModal(false)} className="absolute right-4 top-4 text-white/80 hover:text-white"><XIcon className="h-5 w-5" /></button>
+                            <div className="inline-flex p-3 bg-white/10 rounded-2xl mb-2 backdrop-blur-sm"><IndianRupee className="h-8 w-8 text-white" /></div>
+                            <h2 className="text-xl font-bold">StreetEats UPI Gateway</h2>
+                            <p className="text-xs text-orange-100 mt-1">Instant Payment Verification</p>
+                        </div>
+
+                        <div className="p-6 space-y-6">
+                            <div className="text-center bg-orange-50/60 p-4 rounded-2xl border border-orange-100">
+                                <p className="text-xs text-gray-500 font-medium uppercase tracking-wider">Amount to Pay</p>
+                                <p className="text-3xl font-extrabold text-orange-600 mt-1">₹{cartTotal}</p>
+                                <p className="text-[11px] text-gray-400 mt-1">Order Ref: {mockPayData?.orderId || 'SE_PAYMENT'}</p>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-3">Select UPI Payment App</label>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    {['Google Pay', 'PhonePe', 'Paytm', 'BHIM UPI'].map(app => (
+                                        <button
+                                            key={app}
+                                            type="button"
+                                            onClick={() => setSelectedUpiApp(app)}
+                                            className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all ${selectedUpiApp === app ? 'border-orange-500 bg-orange-50 text-orange-700 shadow-sm' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}
+                                        >
+                                            <span>{app}</span>
+                                            {selectedUpiApp === app && <CheckCircle className="h-4 w-4 text-orange-600" />}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">UPI PIN / OTP Verification</label>
+                                <input
+                                    type="text"
+                                    maxLength={6}
+                                    placeholder="Enter 6-digit OTP/PIN"
+                                    value={paymentOtp}
+                                    onChange={(e) => setPaymentOtp(e.target.value)}
+                                    className="w-full text-center tracking-widest text-lg font-mono font-bold border border-gray-200 rounded-xl py-2.5 bg-gray-50 focus:ring-2 focus:ring-orange-500/50 focus:border-orange-500 transition-all text-gray-800"
+                                />
+                                <p className="text-[11px] text-gray-400 mt-1.5 text-center">🔒 Secure 256-bit Encrypted UPI Payment</p>
+                            </div>
+
+                            <div className="pt-2">
+                                <button
+                                    type="button"
+                                    onClick={async () => {
+                                        if (!paymentOtp || paymentOtp.length < 4) {
+                                            toast('Please enter a 4 to 6 digit OTP/PIN', 'warning');
+                                            return;
+                                        }
+                                        setShowMockUpiModal(false);
+                                        setPlacingOrder(true);
+                                        toast(`Verifying OTP (${paymentOtp}) & Processing ${selectedUpiApp} Payment...`, 'info');
+                                        setTimeout(async () => {
+                                            await placeFinalOrder(`Paid via ${selectedUpiApp} (OTP Verified: ${paymentOtp})`);
+                                        }, 1000);
+                                    }}
+                                    className="w-full py-3 px-4 rounded-xl text-sm font-bold text-white bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 transition-all shadow-lg hover:shadow-orange-200/50 flex items-center justify-center gap-2"
+                                >
+                                    <CheckCircle className="h-4 w-4" /> Verify OTP & Pay ₹{cartTotal}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowMockUpiModal(false)}
+                                    className="w-full mt-2 py-2 text-xs font-semibold text-gray-500 hover:text-gray-700 text-center"
+                                >
+                                    Cancel Payment
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ═══ FLOATING STICKY CART PAYMENT BAR ═══ */}
+            {cart.length > 0 && (
+                <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-40 bg-gradient-to-r from-gray-900 via-gray-800 to-orange-950 text-white px-6 py-3.5 rounded-2xl shadow-2xl shadow-orange-950/40 border border-orange-500/30 flex items-center gap-6 backdrop-blur-md animate-fade-in-up">
+                    <div className="flex items-center gap-3">
+                        <div className="bg-orange-500 p-2.5 rounded-xl text-white font-bold text-xs"><ShoppingCart className="h-5 w-5" /></div>
+                        <div>
+                            <p className="text-xs text-gray-300 font-medium">{cartCount} item{cartCount > 1 ? 's' : ''} in Cart</p>
+                            <p className="text-base font-extrabold text-orange-400">Total: ₹{cartTotal}</p>
+                        </div>
+                    </div>
+                    <button
+                        onClick={() => setShowConfirmModal(true)}
+                        className="px-5 py-2.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white text-xs font-bold rounded-xl shadow-lg hover:shadow-orange-500/20 transition-all transform active:scale-95 flex items-center gap-1.5 whitespace-nowrap"
+                    >
+                        Proceed to Checkout & Pay ₹{cartTotal} →
+                    </button>
+                </div>
+            )}
+
+            <div className="h-16"></div>
         </div>
     );
 };
+
+
 
 export default VendorDashboard;

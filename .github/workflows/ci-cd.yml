@@ -1,0 +1,60 @@
+name: StreetEats Production CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master, dev ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:6.0
+        ports:
+          - 27017:27017
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Setup Node.js Environment
+        uses: actions/setup-node@v3
+        with:
+          node-version: 18.x
+          cache: 'npm'
+
+      - name: Install Server Dependencies
+        run: |
+          cd server
+          npm ci
+
+      - name: Run Server Automated Tests (Jest)
+        run: |
+          cd server
+          npm test
+        env:
+          MONGO_URL: mongodb://localhost:27017
+          REDIS_URL: redis://localhost:6379
+          JWT_SECRET: ci_test_jwt_secret
+
+      - name: Install Client Dependencies
+        run: |
+          cd client
+          npm ci
+
+      - name: Build Frontend Production Assets
+        run: |
+          cd client
+          npm run build
+
+      - name: Verify Docker Build Setup
+        run: |
+          docker build -t streeteats-server:ci ./server
+          docker build -t streeteats-client:ci ./client

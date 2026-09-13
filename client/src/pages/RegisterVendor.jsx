@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { User, Mail, Phone, Lock, MapPin, ShoppingBag, FileText, CreditCard, Loader2, CheckCircle } from 'lucide-react';
+
 
 const InputField = ({ icon: Icon, label, onChange, ...props }) => (
     <div>
@@ -39,7 +40,7 @@ const RegisterVendor = () => {
         setLoading(true);
 
         try {
-            const response = await fetch('/api/register', {
+            const response = await fetch('/api/auth/register/vendor', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(formData),
@@ -48,7 +49,7 @@ const RegisterVendor = () => {
             try { data = await response.json(); } catch { throw new Error('Server returned an invalid response. Please try again or check your backend connection.'); }
             if (!response.ok) throw new Error(data.error || 'Registration failed');
             alert('Registration successful! Please login.');
-            navigate('/login');
+            navigate('/login', { replace: true });
         } catch (err) {
             setError(err.message);
         } finally {
@@ -89,6 +90,13 @@ const RegisterVendor = () => {
                 </div>
 
                 <div className="bg-white/70 backdrop-blur-xl p-8 rounded-2xl shadow-xl shadow-gray-200/50 border border-white/50">
+                    <div className="bg-orange-50/80 border border-orange-200 rounded-xl p-4 mb-6 flex items-center justify-between text-sm">
+                        <span className="text-gray-700 font-medium">Already registered as a Vendor?</span>
+                        <Link to="/login" className="px-4 py-2 bg-gradient-to-r from-orange-600 to-red-600 text-white font-semibold rounded-lg hover:from-orange-700 hover:to-red-700 transition-all shadow-sm">
+                            Log In Here
+                        </Link>
+                    </div>
+
                     <div className="text-center mb-8">
                         <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-orange-500 to-red-500 shadow-lg mb-3">
                             <ShoppingBag className="h-7 w-7 text-white" />
@@ -96,6 +104,7 @@ const RegisterVendor = () => {
                         <h2 className="text-3xl font-extrabold text-gray-900">Vendor Registration</h2>
                         <p className="mt-2 text-gray-500">Join StreetEats as a Vendor</p>
                     </div>
+
 
                     <form onSubmit={handleSubmit} className="space-y-6">
                         {/* Personal Info */}
@@ -146,11 +155,19 @@ const RegisterVendor = () => {
                                 <span className="flex items-center"><Loader2 className="animate-spin h-5 w-5 mr-2" /> Registering...</span>
                             ) : 'Register as Vendor'}
                         </button>
+                        <div className="mt-6 text-center text-sm text-gray-500">
+                            Already have an account?{' '}
+                            <Link to="/login" className="font-bold text-orange-600 hover:text-orange-700 underline">
+                                Log in here
+                            </Link>
+                        </div>
+
                     </form>
                 </div>
             </div>
         </div>
     );
 };
+
 
 export default RegisterVendor;

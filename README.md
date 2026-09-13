@@ -1,68 +1,151 @@
-# StreetEats B2B Platform
+# 🛒 StreetEats — B2B Raw Material Supply Platform
 
-StreetEats is a comprehensive B2B raw material sourcing platform specifically designed to help street food vendors find trusted suppliers, compare prices, and seamlessly manage their daily inventory needs.
+> **StreetEats** is a full-stack, enterprise-grade B2B raw material procurement platform tailored for street food vendors and bulk suppliers. It streamlines order management, real-time inventory tracking, location-based shipping calculation via **Google Maps Routes API**, grievance resolution, and multi-role dashboards (Vendor, Supplier, Admin).
 
-## 🚀 Key Features
+---
 
-### For Vendors (Street Food Operators)
-- **Smart Price Comparison**: Instantly search for raw materials (e.g., Tomatoes, Rice, Cooking Oil) across all trusted suppliers to find the cheapest options.
-- **Supplier Discovery & Trust**: View supplier trust scores based on successful deliveries and minimal complaints. Badges highlight "Highly Trusted Suppliers" and "Best Prices".
-- **Cart & Order System**: Persistent cart management with Minimum Order Quantity (MOQ) enforcement and out-of-stock prevention.
-- **Order Tracking & Cancellation**: Track order lifecycles (Pending -> Accepted -> Packed -> Delivered) with the ability to cancel pending orders.
-- **Smart Reorder Suggestions**: Automatically recommends ingredients based on your past purchase history.
-- **Grievance System**: Submit complaints regarding quality, delivery, or payment issues directly.
+## 🌟 Key Features
 
-### For Suppliers (Wholesalers)
-- **Inventory Management**: Create and manage raw materials with specific pricing, stock levels, and Minimum Order Quantities (MOQ).
-- **Shop Availability Toggle**: Instantly toggle whether you are "Accepting Orders" or "Closed".
-- **Real-Time Order Notifications**: The dashboard automatically polls for new orders, alerting you instantly via toast notifications.
-- **Order Lifecycle Management**: Streamlined UI to manage incoming orders through acceptance, packing, and final delivery.
+### 🛒 Vendor Dashboard
+- **Product Catalog Browsing**: Filter raw materials by category, search by item name or supplier.
+- **Google Maps Shipping Calculation**: Real-time road distance measurement via Google Maps Routes API v2.
+  - 🚚 **Free Shipping Radius**: **10 km** free delivery ($₹0$).
+  - 🛣️ **Beyond 10 km**: Low nominal rate ($₹15\text{ base} + ₹3/\text{km}$).
+- **Instant Checkout & UPI Gateway**: Integrated payment flow supporting UPI apps (Google Pay, PhonePe, Paytm, BHIM) and Cash on Delivery (COD).
+- **Order Tracking**: Track pending, accepted, dispatched, and completed raw material orders.
 
-### For Admins (Platform Moderators)
-- **Trust Enforcement Dashboard**: Dedicated secure dashboard to monitor the entire platform's health.
-- **Supplier & Vendor Suspension**: Soft suspend bad actors based on community grievances. Suspended suppliers are instantly removed from vendor searches and cannot receive new orders.
+### 🏭 Supplier Dashboard
+- **Shop Status Toggle**: Instant toggle to set shop status (`🟢 Accepting Orders` / `🔴 Closed`).
+- **Inventory Management**: Add, update stock levels, prices, unit metrics, and raw material categories.
+- **Order Processing**: Live order alerts, accept/reject workflows, and delivery status updates.
 
-## 🛠️ Tech Stack
+### 🛡️ Admin Dashboard
+- **User & Shop Oversight**: View, verify, suspend, or reactivate vendors and suppliers.
+- **Clean Location Badging**: Filter and view vendors & suppliers by clean `City, State` badges.
+- **Grievance Redressal Center**: Track vendor support tickets, inspect attached proof images, update ticket status (`Pending`, `In Progress`, `Resolved`).
 
-- **Frontend**: React.js, Tailwind CSS, Lucide React (Icons), React Router
-- **Backend**: Node.js, Express.js
-- **Database**: MongoDB (via official Node.js Driver)
+### ⚡ Infrastructure & Real-Time Sync
+- **Nginx Reverse Proxy**: Single entry point on port `80` routing traffic to client and API backends seamlessly.
+- **Dockerized Architecture**: Fully containerized environment with MongoDB, Redis, RabbitMQ, Express Server, and Nginx Client.
+- **WebSocket Real-Time Notifications**: Live updates for order state transitions using Socket.io.
 
-## 📦 Getting Started Locally
+---
+
+## 🏗️ Technology Stack
+
+| Domain | Technology / Framework |
+| :--- | :--- |
+| **Frontend** | React 18, Vite, Tailwind CSS, Lucide React Icons, Socket.io Client |
+| **Backend** | Node.js, Express.js, MongoDB (Mongoose / Native Driver), Redis, RabbitMQ |
+| **External APIs** | Google Maps Routes API v2 (`https://routes.googleapis.com/directions/v2:computeRoutes`) |
+| **Authentication & RBAC** | JWT (JSON Web Tokens), Bcrypt.js, Role-Based Middleware |
+| **Containerization & Web Server** | Docker, Docker Compose, Nginx Reverse Proxy |
+
+---
+
+## 📁 Project Structure
+
+```
+StreetEats-main/
+├── client/                     # Vite React Frontend
+│   ├── src/
+│   │   ├── components/         # Reusable UI Components (Navbar, Footer, Modals)
+│   │   ├── pages/              # VendorDashboard, SupplierDashboard, AdminDashboard, Login
+│   │   ├── context/            # Global Auth Context & State
+│   │   └── services/           # API helper functions & Socket.io client
+│   ├── nginx.conf              # Nginx reverse proxy configuration
+│   └── Dockerfile              # Client container dockerfile
+├── server/                     # Node.js Express Backend
+│   ├── src/
+│   │   ├── config/             # DB & Redis connection scripts
+│   │   ├── middleware/         # Auth & RBAC verification middleware
+│   │   ├── routes/             # API routes (Auth, Vendor, Supplier, Admin, Shipping)
+│   │   ├── services/           # Shipping calculation service (Google Maps API)
+│   │   └── scripts/            # Utility scripts (open_all_shops, db updates)
+│   ├── uploads/                # User uploaded assets & grievance images
+│   ├── Dockerfile              # Server container dockerfile
+│   └── .env.example            # Sample environment configuration
+├── docker-compose.yml          # Multi-container service orchestration
+└── README.md                   # Project documentation
+```
+
+---
+
+## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js (v14 or higher)
-- MongoDB running locally or a MongoDB Atlas URI
+- [Node.js](https://nodejs.org/) (v18+)
+- [MongoDB](https://www.mongodb.com/) (Local or Atlas)
+- [Docker Desktop](https://www.docker.com/) *(Optional for containerized setup)*
 
-### Installation
+---
 
-1. **Clone the repository**
+### Option A: Running with Docker (Recommended)
+
+1. **Clone the repository**:
    ```bash
    git clone https://github.com/Abdul-kareem006/streeteats-platform.git
    cd streeteats-platform
    ```
 
-2. **Backend Setup**
+2. **Configure Environment Variables**:
+   Create a `.env` file in the `server` directory:
+   ```env
+   PORT=5000
+   MONGO_URL=mongodb://mongodb:27017/streeteats
+   JWT_SECRET=your_jwt_secret_key
+   GOOGLE_MAPS_API_KEY=AIzaSyBMN9n42OCIPnddKUrcl-7nJKdx9Bx_fPg
+   ```
+
+3. **Start Containers**:
+   ```bash
+   docker compose up -d --build
+   ```
+
+4. **Access Application**:
+   Open browser at **`http://localhost`**
+
+---
+
+### Option B: Running Locally
+
+1. **Install Server Dependencies & Start Server**:
    ```bash
    cd server
    npm install
-   # Start the Express server (runs on port 5000 by default)
-   npm start
-   # Or for development:
-   npm run dev
+   node server.js
    ```
 
-3. **Frontend Setup**
-   Open a new terminal window:
+2. **Install Client Dependencies & Start Client**:
    ```bash
-   cd client
+   cd ../client
    npm install
-   # Start the React development server
    npm run dev
    ```
 
-4. **Verify Application**
-   The frontend should now be running on `http://localhost:5173` (or similar Vite port), communicating with the backend API on `http://localhost:5000`.
+3. **Update Database Locations & Open Shops**:
+   ```bash
+   cd ../server
+   node update_cities_states_db.js
+   node src/scripts/open_all_shops.js
+   ```
 
-## 🤝 Contributing
-Contributions, issues, and feature requests are welcome! Feel free to check the issues page.
+---
+
+## 📡 Key API Routes Summary
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/auth/register-vendor` | Register new Vendor |
+| `POST` | `/api/auth/register-supplier` | Register new Supplier (default: Open & Verified) |
+| `POST` | `/api/auth/login` | Login user & issue JWT |
+| `POST` | `/api/shipping-charge/calculate` | Compute driving distance & shipping charge via Google Maps |
+| `POST` | `/api/supplier/shop-status` | Toggle Supplier shop open/closed status |
+| `GET` | `/api/admin/vendors` | Fetch all vendors with clean City & State info |
+| `GET` | `/api/admin/suppliers` | Fetch all suppliers with clean City & State info |
+
+---
+
+## 📜 License
+
+This project is open-source under the MIT License.

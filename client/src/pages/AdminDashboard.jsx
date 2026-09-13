@@ -1,9 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, X, Shield, Loader2, Users, Store, Truck, Search, AlertTriangle, TrendingUp, IndianRupee, ShoppingCart, MessageSquare, Plus, CheckCircle, PackageCheck, Package, Trash2, MapPin } from 'lucide-react';
+import { Check, X, Shield, Loader2, Users, Store, Truck, Search, AlertTriangle, TrendingUp, IndianRupee, ShoppingCart, MessageSquare, Plus, CheckCircle, PackageCheck, Package, Trash2, MapPin, Eye, Download, FileText, Image as ImageIcon, Paperclip } from 'lucide-react';
+
+import { useAuth } from '../context/AuthContext';
+import { apiFetch } from '../services/api';
 
 const AdminDashboard = () => {
     const navigate = useNavigate();
+    const { user, userType } = useAuth();
     const [unverifiedUsers, setUnverifiedUsers] = useState({ vendors: [], suppliers: [] });
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
@@ -16,18 +20,25 @@ const AdminDashboard = () => {
     const [allVendors, setAllVendors] = useState([]);
     const [allSuppliers, setAllSuppliers] = useState([]);
     const [allOrders, setAllOrders] = useState([]);
+    const [allInventory, setAllInventory] = useState([]);
+    const [inventoryLoading, setInventoryLoading] = useState(false);
+
+    // Search & Date Filter States
+    const [vendorSearchTerm, setVendorSearchTerm] = useState('');
+    const [supplierSearchTerm, setSupplierSearchTerm] = useState('');
+    const [inventorySearchTerm, setInventorySearchTerm] = useState('');
+    const [orderSearchTerm, setOrderSearchTerm] = useState('');
+    const [orderDateFilter, setOrderDateFilter] = useState('');
 
     useEffect(() => {
-        const storedUser = localStorage.getItem('user');
-        const storedUserType = localStorage.getItem('userType');
-        if (!storedUser || storedUserType !== 'admin') { navigate('/login'); return; }
+        if (!user || userType !== 'admin') { navigate('/login'); return; }
         fetchUnverifiedUsers();
         fetchStats();
-    }, [navigate]);
+    }, [user, userType, navigate]);
 
     const fetchUnverifiedUsers = async () => {
         try {
-            const response = await fetch('/api/admin/unverified-users', { headers: { 'x-admin-id': 'admin' } });
+            const response = await apiFetch('/api/admin/unverified-users');
             let data;
             try { data = await response.json(); } catch { data = { vendors: [], suppliers: [] }; }
             setUnverifiedUsers(data);
@@ -38,21 +49,31 @@ const AdminDashboard = () => {
         }
     };
 
+    const fetchInventory = async () => {
+        setInventoryLoading(true);
+        try {
+            const response = await apiFetch('/api/search/items');
+            let data; try { data = await response.json(); } catch { data = {}; }
+            setAllInventory(data.items || []);
+        } catch (error) { console.error('Failed to fetch inventory:', error); }
+        finally { setInventoryLoading(false); }
+    };
+
     const fetchStats = async () => {
         try {
-            const response = await fetch('/api/admin/stats', { headers: { 'x-admin-id': 'admin' } });
+            const response = await apiFetch('/api/admin/stats');
             let data; try { data = await response.json(); } catch { data = {}; }
             setStats(data);
 
-            const vRes = await fetch('/api/admin/vendors', { headers: { 'x-admin-id': 'admin' } });
+            const vRes = await apiFetch('/api/admin/vendors');
             const vData = await vRes.json();
             setAllVendors(vData.vendors || []);
 
-            const sRes = await fetch('/api/admin/suppliers', { headers: { 'x-admin-id': 'admin' } });
+            const sRes = await apiFetch('/api/admin/suppliers');
             const sData = await sRes.json();
             setAllSuppliers(sData.suppliers || []);
 
-            const oRes = await fetch('/api/admin/orders', { headers: { 'x-admin-id': 'admin' } });
+            const oRes = await apiFetch('/api/admin/orders');
             const oData = await oRes.json();
             setAllOrders(oData.orders || []);
         } catch (error) { console.error('Failed to fetch stats/lists:', error); }
@@ -61,7 +82,7 @@ const AdminDashboard = () => {
     const fetchGrievances = async () => {
         setGrievancesLoading(true);
         try {
-            const response = await fetch('/api/grievances');
+            const response = await apiFetch('/api/grievance');
             let data;
             try { data = await response.json(); } catch { data = {}; }
             setGrievances(data.grievances || []);
@@ -71,15 +92,14 @@ const AdminDashboard = () => {
 
     useEffect(() => {
         if (activeTab === 'grievances') fetchGrievances();
-        // optionally refetch stats when hitting overview or specific list
+        if (activeTab === 'inventory') fetchInventory();
         if (['overview', 'vendors', 'suppliers', 'orders'].includes(activeTab)) fetchStats();
     }, [activeTab]);
 
     const handleVerify = async (userType, id) => {
         try {
-            const response = await fetch(`/api/admin/${userType}/${id}/verify`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', 'x-admin-id': 'admin' }
+            const response = await apiFetch(`/api/admin/${userType}/${id}/verify`, {
+                method: 'PATCH'
             });
             if (response.ok) { fetchUnverifiedUsers(); fetchStats(); }
         } catch (error) { console.error('Verification failed:', error); }
@@ -88,9 +108,8 @@ const AdminDashboard = () => {
     const handleReject = async (userType, id) => {
         if (!window.confirm('Are you sure you want to reject and delete this user?')) return;
         try {
-            const response = await fetch(`/api/admin/reject-user/${userType}/${id}`, {
-                method: 'DELETE',
-                headers: { 'x-admin-id': 'admin' }
+            const response = await apiFetch(`/api/admin/reject-user/${userType}/${id}`, {
+                method: 'DELETE'
             });
             if (response.ok) fetchUnverifiedUsers();
         } catch (error) { console.error('Rejection failed:', error); }
@@ -99,9 +118,8 @@ const AdminDashboard = () => {
     const handleSuspendVendor = async (id) => {
         if (!window.confirm('Are you sure you want to suspend this vendor?')) return;
         try {
-            const response = await fetch(`/api/admin/vendor/${id}/suspend`, {
-                method: 'PATCH',
-                headers: { 'x-admin-id': 'admin' }
+            const response = await apiFetch(`/api/admin/vendor/${id}/suspend`, {
+                method: 'PATCH'
             });
             if (response.ok) fetchStats();
             else { const err = await response.json(); alert(err.error || 'Failed to suspend vendor'); }
@@ -111,9 +129,8 @@ const AdminDashboard = () => {
     const handleRemoveSupplier = async (id) => {
         if (!window.confirm('Are you sure you want to remove this supplier?')) return;
         try {
-            const response = await fetch(`/api/admin/supplier/${id}`, {
-                method: 'DELETE',
-                headers: { 'x-admin-id': 'admin' }
+            const response = await apiFetch(`/api/admin/supplier/${id}`, {
+                method: 'DELETE'
             });
             if (response.ok) fetchStats();
             else { const err = await response.json(); alert(err.error || 'Failed to remove supplier'); }
@@ -123,9 +140,8 @@ const AdminDashboard = () => {
     const handleSuspendSupplier = async (id) => {
         if (!window.confirm('Are you sure you want to suspend this supplier?')) return;
         try {
-            const response = await fetch(`/api/admin/supplier/${id}/suspend`, {
-                method: 'PATCH',
-                headers: { 'x-admin-id': 'admin' }
+            const response = await apiFetch(`/api/admin/supplier/${id}/suspend`, {
+                method: 'PATCH'
             });
             if (response.ok) fetchStats();
             else { const err = await response.json(); alert(err.error || 'Failed to suspend supplier'); }
@@ -135,9 +151,8 @@ const AdminDashboard = () => {
     const handleUnsuspendSupplier = async (id) => {
         if (!window.confirm('Are you sure you want to reactivate this supplier?')) return;
         try {
-            const response = await fetch(`/api/admin/supplier/${id}/unsuspend`, {
-                method: 'PATCH',
-                headers: { 'x-admin-id': 'admin' }
+            const response = await apiFetch(`/api/admin/supplier/${id}/unsuspend`, {
+                method: 'PATCH'
             });
             if (response.ok) fetchStats();
             else { const err = await response.json(); alert(err.error || 'Failed to unsuspend supplier'); }
@@ -155,6 +170,49 @@ const AdminDashboard = () => {
             u.fullName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
             u.shopname?.toLowerCase().includes(searchTerm.toLowerCase())
         );
+
+    const renderAttachmentItem = (att, index) => {
+        const attStr = typeof att === 'string' ? att : (att.url || att.filename || '');
+        const url = attStr.startsWith('http://') || attStr.startsWith('https://') || attStr.startsWith('data:')
+            ? attStr
+            : (attStr.startsWith('/uploads/') ? attStr : `/uploads/${attStr}`);
+
+        const lower = attStr.toLowerCase();
+        const isImage = lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.webp') || lower.endsWith('.gif');
+        const isPdf = lower.endsWith('.pdf') || true; // All stored document blobs or PDFs can be viewed/downloaded inline
+
+        return (
+            <div key={index} className="flex items-center justify-between p-2.5 bg-gray-50 border border-gray-200 rounded-xl hover:border-blue-300 transition-all text-xs shadow-sm">
+                <div className="flex items-center gap-2.5 overflow-hidden">
+                    {isImage ? (
+                        <ImageIcon className="w-4 h-4 text-blue-500 flex-shrink-0" />
+                    ) : (
+                        <FileText className="w-4 h-4 text-red-500 flex-shrink-0" />
+                    )}
+                    <span className="truncate font-semibold text-gray-800 max-w-[160px] sm:max-w-[220px]" title={attStr}>
+                        Attachment #{index + 1} {isImage ? '(Image)' : '(Document/PDF)'}
+                    </span>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                    <a
+                        href={url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors border border-blue-200"
+                    >
+                        <Eye className="w-3.5 h-3.5" /> View / Open
+                    </a>
+                    <a
+                        href={url}
+                        download={`attachment_${index + 1}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors border border-gray-200"
+                    >
+                        <Download className="w-3.5 h-3.5" /> Download
+                    </a>
+                </div>
+            </div>
+        );
+    };
 
     // Helpers for rendering the new tabs
     const renderVendorRow = (user) => (
@@ -174,7 +232,7 @@ const AdminDashboard = () => {
             </td>
             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{user.phone}</td>
             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 flex items-center gap-1 mt-2">
-                <MapPin className="w-3 h-3 text-gray-400" />{user.shoploc}
+                <MapPin className="w-3 h-3 text-gray-400" />{user.city ? (user.state ? `${user.city}, ${user.state}` : user.city) : (user.shoploc || user.location || 'Coimbatore')}
             </td>
             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-semibold">{user.ordersPlaced || 0}</td>
             <td className="px-6 py-4 whitespace-nowrap">
@@ -203,7 +261,7 @@ const AdminDashboard = () => {
             </td>
             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{user.phone}</td>
             <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 flex items-center gap-1 mt-1">
-                <MapPin className="w-3 h-3 text-gray-400" />{user.shoploc}
+                <MapPin className="w-3 h-3 text-gray-400" />{user.city ? (user.state ? `${user.city}, ${user.state}` : user.city) : (user.shoploc || user.location || 'Mumbai')}
             </td>
             <td className="px-6 py-4 whitespace-nowrap">
                 <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${user.verified ? (user.isSuspended ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800') : 'bg-amber-100 text-amber-800'}`}>
@@ -297,6 +355,7 @@ const AdminDashboard = () => {
         { id: 'overview', label: 'Overview' },
         { id: 'vendors', label: 'Vendors' },
         { id: 'suppliers', label: 'Suppliers' },
+        { id: 'inventory', label: 'Inventory' },
         { id: 'orders', label: 'Orders' },
         { id: 'grievances', label: 'Grievances' },
         { id: 'verifications', label: `Verifications${totalPending > 0 ? ` (${totalPending})` : ''}` },
@@ -367,60 +426,202 @@ const AdminDashboard = () => {
 
                         {/* VENDORS TAB */}
                         {activeTab === 'vendors' && (
-                            <div className="animate-fade-in overflow-x-auto">
-                                <div className="flex justify-between items-center mb-4">
-                                    <h2 className="text-xl font-bold text-gray-900">All Registered Vendors</h2>
+                            <div className="animate-fade-in">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+                                    <h2 className="text-xl font-bold text-gray-900">All Registered Vendors ({allVendors.length})</h2>
+                                    <div className="relative w-full sm:w-72">
+                                        <Search className="absolute top-2.5 left-3 text-gray-400 h-4 w-4" />
+                                        <input
+                                            type="text"
+                                            placeholder="Search vendors by name, shop, location..."
+                                            value={vendorSearchTerm}
+                                            onChange={(e) => setVendorSearchTerm(e.target.value)}
+                                            className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-500/50 focus:border-slate-500 transition-all bg-white"
+                                        />
+                                    </div>
                                 </div>
-                                <table className="min-w-full divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden shadow-sm">
-                                    <thead className="bg-gray-50">
-                                        <tr>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Vendor Name</th>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Phone</th>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Location</th>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Orders</th>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
-                                            <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="bg-white divide-y divide-gray-100">
-                                        {allVendors.map(v => renderVendorRow(v))}
-                                        {allVendors.length === 0 && <tr><td colSpan="5" className="px-6 py-12 text-center text-gray-500">No vendors found.</td></tr>}
-                                    </tbody>
-                                </table>
+                                <div className="overflow-x-auto">
+                                    <table className="min-w-full divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden shadow-sm">
+                                        <thead className="bg-gray-50">
+                                            <tr>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Vendor Name</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Phone</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Location</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Orders</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
+                                                <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="bg-white divide-y divide-gray-100">
+                                            {allVendors.filter(v => {
+                                                if (!vendorSearchTerm) return true;
+                                                const q = vendorSearchTerm.toLowerCase();
+                                                return v.fullName?.toLowerCase().includes(q) ||
+                                                    v.shopname?.toLowerCase().includes(q) ||
+                                                    v.phone?.includes(q) ||
+                                                    v.shoploc?.toLowerCase().includes(q);
+                                            }).map(v => renderVendorRow(v))}
+                                            {allVendors.length === 0 && <tr><td colSpan="6" className="px-6 py-12 text-center text-gray-500">No vendors found.</td></tr>}
+                                        </tbody>
+                                    </table>
+                                </div>
                             </div>
                         )}
 
                         {/* SUPPLIERS TAB */}
                         {activeTab === 'suppliers' && (
-                            <div className="animate-fade-in overflow-x-auto">
-                                <div className="flex justify-between items-center mb-4">
-                                    <h2 className="text-xl font-bold text-gray-900">All Registered Suppliers</h2>
+                            <div className="animate-fade-in">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+                                    <h2 className="text-xl font-bold text-gray-900">All Registered Suppliers ({allSuppliers.length})</h2>
+                                    <div className="relative w-full sm:w-72">
+                                        <Search className="absolute top-2.5 left-3 text-gray-400 h-4 w-4" />
+                                        <input
+                                            type="text"
+                                            placeholder="Search suppliers by shop, name, phone..."
+                                            value={supplierSearchTerm}
+                                            onChange={(e) => setSupplierSearchTerm(e.target.value)}
+                                            className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-500/50 focus:border-slate-500 transition-all bg-white"
+                                        />
+                                    </div>
                                 </div>
-                                <table className="min-w-full divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden shadow-sm">
-                                    <thead className="bg-gray-50">
-                                        <tr>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Shop Name</th>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Phone</th>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Location</th>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
-                                            <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Orders Completed</th>
-                                            <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="bg-white divide-y divide-gray-100">
-                                        {allSuppliers.map(s => renderSupplierRow(s))}
-                                        {allSuppliers.length === 0 && <tr><td colSpan="6" className="px-6 py-12 text-center text-gray-500">No suppliers found.</td></tr>}
-                                    </tbody>
-                                </table>
+                                <div className="overflow-x-auto">
+                                    <table className="min-w-full divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden shadow-sm">
+                                        <thead className="bg-gray-50">
+                                            <tr>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Shop Name</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Phone</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Location</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Status</th>
+                                                <th className="px-6 py-4 text-left text-xs font-bold text-gray-500 uppercase tracking-wider">Orders Completed</th>
+                                                <th className="px-6 py-4 text-right text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="bg-white divide-y divide-gray-100">
+                                            {allSuppliers.filter(s => {
+                                                if (!supplierSearchTerm) return true;
+                                                const q = supplierSearchTerm.toLowerCase();
+                                                return s.shopname?.toLowerCase().includes(q) ||
+                                                    s.fullName?.toLowerCase().includes(q) ||
+                                                    s.phone?.includes(q) ||
+                                                    s.shoploc?.toLowerCase().includes(q);
+                                            }).map(s => renderSupplierRow(s))}
+                                            {allSuppliers.length === 0 && <tr><td colSpan="6" className="px-6 py-12 text-center text-gray-500">No suppliers found.</td></tr>}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* INVENTORY TAB */}
+                        {activeTab === 'inventory' && (
+                            <div className="animate-fade-in">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                                    <h2 className="text-xl font-bold text-gray-900">Platform Raw Material Inventory ({allInventory.length} items)</h2>
+                                    <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+                                        <div className="relative flex-1 sm:w-64">
+                                            <Search className="absolute top-2.5 left-3 text-gray-400 h-4 w-4" />
+                                            <input
+                                                type="text"
+                                                placeholder="Search material, category, supplier..."
+                                                value={inventorySearchTerm}
+                                                onChange={(e) => setInventorySearchTerm(e.target.value)}
+                                                className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-500/50 focus:border-slate-500 transition-all bg-white"
+                                            />
+                                        </div>
+                                        <button onClick={() => navigate('/inventory')} className="text-sm font-semibold text-orange-600 hover:text-orange-700 flex items-center gap-1 whitespace-nowrap">
+                                            Catalog →
+                                        </button>
+                                    </div>
+                                </div>
+                                {inventoryLoading ? (
+                                    <div className="text-center py-12">
+                                        <Loader2 className="h-8 w-8 text-slate-500 animate-spin mx-auto" />
+                                        <p className="mt-3 text-sm text-gray-500">Loading catalog inventory...</p>
+                                    </div>
+                                ) : allInventory.length === 0 ? (
+                                    <div className="text-center py-16 text-gray-400">
+                                        <Package className="h-10 w-10 mx-auto mb-3 opacity-50" />
+                                        <p>No inventory items listed across suppliers.</p>
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                                        {allInventory.filter(item => {
+                                            if (!inventorySearchTerm) return true;
+                                            const q = inventorySearchTerm.toLowerCase();
+                                            return item.name?.toLowerCase().includes(q) ||
+                                                item.category?.toLowerCase().includes(q) ||
+                                                item.shopname?.toLowerCase().includes(q) ||
+                                                item.supplierName?.toLowerCase().includes(q);
+                                        }).map(item => (
+                                            <div key={item._id} className="border border-gray-100 rounded-xl p-4 bg-white hover:shadow-md transition-all">
+                                                <div className="flex justify-between items-start">
+                                                    <div>
+                                                        <h3 className="font-bold text-gray-900 text-base">{item.name}</h3>
+                                                        <p className="text-xs text-gray-500 mt-0.5">Category: <span className="font-medium text-gray-700">{item.category || 'General'}</span></p>
+                                                        <p className="text-xs text-gray-500 mt-0.5">Supplier: <span className="font-medium text-gray-700">{item.shopname || item.supplierName || item.phone}</span></p>
+                                                    </div>
+                                                    <span className="text-lg font-extrabold text-orange-600">₹{item.price}/{item.unit || 'unit'}</span>
+                                                </div>
+                                                <div className="mt-3 pt-3 border-t border-gray-50 flex justify-between items-center text-xs text-gray-500">
+                                                    <span>Available Stock: <strong className="text-gray-900 font-bold">{item.stock}</strong></span>
+                                                    <span>Min Order: <strong className="text-gray-900 font-bold">{item.minOrder || 1} units</strong></span>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         )}
 
                         {/* ORDERS TAB */}
                         {activeTab === 'orders' && (
                             <div className="animate-fade-in">
-                                <h2 className="text-xl font-bold text-gray-900 mb-5">Platform Raw Material Orders</h2>
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                                    <h2 className="text-xl font-bold text-gray-900">Platform Raw Material Orders</h2>
+                                    <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+                                        <div className="relative flex-1 sm:w-64">
+                                            <Search className="absolute top-2.5 left-3 text-gray-400 h-4 w-4" />
+                                            <input
+                                                type="text"
+                                                placeholder="Search by vendor, supplier, item..."
+                                                value={orderSearchTerm}
+                                                onChange={(e) => setOrderSearchTerm(e.target.value)}
+                                                className="w-full pl-9 pr-3 py-2 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-500/50 focus:border-slate-500 transition-all bg-white"
+                                            />
+                                        </div>
+                                        <div className="relative">
+                                            <input
+                                                type="date"
+                                                value={orderDateFilter}
+                                                onChange={(e) => setOrderDateFilter(e.target.value)}
+                                                className="py-2 px-3 text-xs border border-gray-200 rounded-xl focus:ring-2 focus:ring-slate-500/50 focus:border-slate-500 transition-all bg-white text-gray-700 font-medium"
+                                            />
+                                        </div>
+                                        {(orderSearchTerm || orderDateFilter) && (
+                                            <button
+                                                onClick={() => { setOrderSearchTerm(''); setOrderDateFilter(''); }}
+                                                className="text-xs text-red-600 font-semibold hover:underline"
+                                            >
+                                                Reset
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
                                 <div className="space-y-4">
-                                    {allOrders.map(order => {
+                                    {allOrders.filter(order => {
+                                        const orderDateStr = new Date(order.createdAt).toISOString().split('T')[0];
+                                        const orderDateLocale = new Date(order.createdAt).toLocaleDateString().toLowerCase();
+                                        const matchesDate = !orderDateFilter || orderDateStr === orderDateFilter;
+                                        const matchesSearch = !orderSearchTerm ||
+                                            order.vendorName?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                            order.vendorShop?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                            order.supplierName?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                            order.status?.toLowerCase().includes(orderSearchTerm.toLowerCase()) ||
+                                            orderDateStr.includes(orderSearchTerm) ||
+                                            orderDateLocale.includes(orderSearchTerm.toLowerCase()) ||
+                                            order.items?.some(i => i.name?.toLowerCase().includes(orderSearchTerm.toLowerCase()));
+                                        return matchesDate && matchesSearch;
+                                    }).map(order => {
                                         const statusCfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.pending;
                                         return (
                                             <div key={order._id} className="border border-gray-100 rounded-xl p-5 bg-white shadow-sm flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
@@ -542,7 +743,15 @@ const AdminDashboard = () => {
                                                 </div>
                                                 <p className="text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">{g.issueDetails}</p>
                                                 {g.attachments && g.attachments.length > 0 && (
-                                                    <p className="mt-2 text-xs text-gray-400">📎 {g.attachments.length} attachment(s)</p>
+                                                    <div className="mt-4 pt-3 border-t border-gray-100">
+                                                        <p className="text-xs font-bold text-gray-700 mb-2.5 flex items-center gap-1.5 uppercase tracking-wider">
+                                                            <Paperclip className="w-3.5 h-3.5 text-orange-500" />
+                                                            Uploaded Attachments ({g.attachments.length}):
+                                                        </p>
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                            {g.attachments.map((att, idx) => renderAttachmentItem(att, idx))}
+                                                        </div>
+                                                    </div>
                                                 )}
                                             </div>
                                         ))}

@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Search, Loader2, Package, Star, ShieldCheck, TrendingDown, MapPin } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Loader2, Package, Star, ShieldCheck, TrendingDown, MapPin, ShoppingBag, ArrowRight } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 const getDistance = (id) => {
     if (!id) return "2.5";
@@ -8,6 +10,9 @@ const getDistance = (id) => {
 };
 
 const PriceComparison = () => {
+    const navigate = useNavigate();
+    const { user, userType } = useAuth();
+
     const [searchTerm, setSearchTerm] = useState('');
     const [suggestions, setSuggestions] = useState([]);
     const [showSuggestions, setShowSuggestions] = useState(false);
@@ -43,6 +48,37 @@ const PriceComparison = () => {
         } catch (error) { console.error('Search failed:', error); setItems([]); }
         finally { setLoading(false); }
     };
+
+    const handleOrderFromSupplier = (item) => {
+        // Pre-fill vendor cart in localStorage so item is ready in cart
+        try {
+            const cartKey = user?._id ? `streeteats_vendor_cart_${user._id}` : 'streeteats_vendor_cart';
+            const existingCartStr = localStorage.getItem(cartKey);
+            let cart = existingCartStr ? JSON.parse(existingCartStr) : [];
+            const existingItemIndex = cart.findIndex(c => c._id === item._id);
+            if (existingItemIndex > -1) {
+                cart[existingItemIndex].quantity += 1;
+            } else {
+                cart.push({
+                    ...item,
+                    quantity: item.minOrder || 1,
+                    supplierName: item.shopname || item.supplier?.shopname || 'Supplier',
+                    supplierPhone: item.phone
+                });
+            }
+            localStorage.setItem(cartKey, JSON.stringify(cart));
+        } catch (e) {
+            console.error('Cart prefill error:', e);
+        }
+
+        if (!user || userType !== 'vendor') {
+            navigate('/login');
+            return;
+        }
+        // Jump directly to Vendor Dashboard with checkout=true parameter to open payment screen immediately
+        navigate(`/dashboard/vendor?supplier=${item.phone}&checkout=true`);
+    };
+
 
     const handleKeyDown = (e) => { if (e.key === 'Enter') handleSearch(searchTerm); };
 
@@ -160,12 +196,12 @@ const PriceComparison = () => {
                                         const isCheapest = idx === 0 && itemList.length > 1;
                                         const outOfStock = item.stock <= 0;
                                         return (
-                                            <div key={item._id} className={`px-6 py-4 flex items-center justify-between hover:bg-blue-50/30 transition-colors ${isCheapest ? 'bg-green-50/30' : ''} ${outOfStock ? 'opacity-60' : ''}`}>
+                                            <div key={item._id} className={`px-6 py-4 flex items-center justify-between hover:bg-blue-50/40 transition-colors ${isCheapest ? 'bg-green-50/30' : ''} ${outOfStock ? 'opacity-60' : ''}`}>
                                                 <div className="flex items-center gap-4">
                                                     <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold ${isCheapest ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>#{idx + 1}</span>
                                                     <div>
                                                         <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
-                                                            {item.shopname || item.supplier?.shopname || 'Unknown'}
+                                                            {item.shopname || item.supplier?.shopname || 'Unknown Supplier'}
                                                             {item.supplier?.verified && (
                                                                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                                                     <ShieldCheck className="h-2.5 w-2.5" /> Verified
@@ -194,20 +230,30 @@ const PriceComparison = () => {
                                                         </div>
                                                     </div>
                                                 </div>
-                                                <div className="text-right">
-                                                    {outOfStock ? (
-                                                        <span className="text-sm font-semibold text-red-500">Out of Stock</span>
-                                                    ) : (
-                                                        <>
-                                                            <p className={`text-xl font-bold ${isCheapest ? 'text-green-600' : 'bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent'}`}>
-                                                                ₹{item.price}<span className="text-xs font-normal text-gray-400">/unit</span>
-                                                            </p>
-                                                            {isCheapest && (
-                                                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded-full mt-1">
-                                                                    <TrendingDown className="h-3 w-3" /> Best Price
-                                                                </span>
-                                                            )}
-                                                        </>
+                                                <div className="flex items-center gap-4 text-right">
+                                                    <div>
+                                                        {outOfStock ? (
+                                                            <span className="text-sm font-semibold text-red-500">Out of Stock</span>
+                                                        ) : (
+                                                            <>
+                                                                <p className={`text-xl font-bold ${isCheapest ? 'text-green-600' : 'bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent'}`}>
+                                                                    ₹{item.price}<span className="text-xs font-normal text-gray-400">/unit</span>
+                                                                </p>
+                                                                {isCheapest && (
+                                                                    <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded-full mt-1">
+                                                                        <TrendingDown className="h-3 w-3" /> Best Price
+                                                                    </span>
+                                                                )}
+                                                            </>
+                                                        )}
+                                                    </div>
+                                                    {!outOfStock && (
+                                                        <button
+                                                            onClick={() => handleOrderFromSupplier(item)}
+                                                            className="px-4 py-2.5 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-xl text-xs font-bold shadow-md hover:shadow-lg flex items-center gap-1.5 transition-all transform active:scale-95 whitespace-nowrap"
+                                                        >
+                                                            <ShoppingBag className="h-3.5 w-3.5" /> Order Now
+                                                        </button>
                                                     )}
                                                 </div>
                                             </div>
@@ -218,6 +264,7 @@ const PriceComparison = () => {
                         ))}
                     </div>
                 )}
+
 
                 {!hasSearched && !loading && (
                     <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-8 sm:p-12 text-center">

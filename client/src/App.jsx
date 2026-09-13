@@ -1,9 +1,11 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route, useLocation } from 'react-router-dom';
+import { Routes, Route, useLocation, Link } from 'react-router-dom';
 import { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import ProtectedRoute from './components/ProtectedRoute';
+import PublicOnlyRoute from './components/PublicOnlyRoute';
 import './App.css';
 
 // Lazy-loaded pages
@@ -42,12 +44,12 @@ const NotFound = () => (
       </p>
       <h2 className="mt-4 text-2xl font-bold text-gray-900">Page not found</h2>
       <p className="mt-2 text-gray-500">The page you're looking for doesn't exist or has been moved.</p>
-      <a
-        href="/"
+      <Link
+        to="/"
         className="inline-flex items-center mt-6 px-6 py-3 bg-gradient-to-r from-orange-600 to-red-600 text-white rounded-xl text-sm font-semibold hover:from-orange-700 hover:to-red-700 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-orange-300/50"
       >
         Go Home
-      </a>
+      </Link>
     </div>
   </div>
 );
@@ -63,12 +65,27 @@ function App() {
             <Route path="/" element={<Home />} />
             <Route path="/prices" element={<Inventory />} />
             <Route path="/inventory" element={<Inventory />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/register/vendor" element={<RegisterVendor />} />
-            <Route path="/register/supplier" element={<RegisterSupplier />} />
-            <Route path="/dashboard/vendor" element={<VendorDashboard />} />
-            <Route path="/dashboard/supplier" element={<SupplierDashboard />} />
-            <Route path="/dashboard/admin" element={<AdminDashboard />} />
+
+            {/* Guest / Public Only Routes */}
+            <Route element={<PublicOnlyRoute />}>
+              <Route path="/login" element={<Login />} />
+              <Route path="/register/vendor" element={<RegisterVendor />} />
+              <Route path="/register/supplier" element={<RegisterSupplier />} />
+            </Route>
+
+            {/* Protected Routes */}
+            <Route element={<ProtectedRoute allowedRoles={['vendor', 'admin']} />}>
+              <Route path="/dashboard/vendor" element={<VendorDashboard />} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['supplier', 'admin']} />}>
+              <Route path="/dashboard/supplier" element={<SupplierDashboard />} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
+              <Route path="/dashboard/admin" element={<AdminDashboard />} />
+            </Route>
+
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

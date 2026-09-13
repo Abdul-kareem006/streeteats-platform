@@ -2,31 +2,19 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Menu, X, ShoppingBag, LogOut, LayoutDashboard, Scale } from 'lucide-react';
 import { useState, useEffect } from 'react';
 
+import { useAuth } from '../context/AuthContext';
+
 const Navbar = () => {
+    const { user, userType, logout } = useAuth();
+    const isLoggedIn = !!user;
     const [isOpen, setIsOpen] = useState(false);
-    const [isLoggedIn, setIsLoggedIn] = useState(false);
-    const [userType, setUserType] = useState(null);
     const [scrolled, setScrolled] = useState(false);
     const location = useLocation();
     const navigate = useNavigate();
 
-    useEffect(() => {
-        const user = localStorage.getItem('user');
-        const type = localStorage.getItem('userType');
-        setIsLoggedIn(!!user);
-        setUserType(type);
-    }, [location]);
-
-    useEffect(() => {
-        const onScroll = () => setScrolled(window.scrollY > 10);
-        window.addEventListener('scroll', onScroll);
-        return () => window.removeEventListener('scroll', onScroll);
-    }, []);
-
-    const handleLogout = () => {
-        localStorage.removeItem('user');
-        localStorage.removeItem('userType');
-        navigate('/login');
+    const handleLogout = async () => {
+        await logout();
+        navigate('/login', { replace: true });
     };
 
     const dashboardPath = userType === 'admin' ? '/dashboard/admin' : userType === 'supplier' ? '/dashboard/supplier' : '/dashboard/vendor';

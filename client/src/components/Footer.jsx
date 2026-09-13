@@ -38,7 +38,7 @@ const Footer = () => {
                                 <MapPin className="h-4 w-4 mr-2 text-orange-500" /> India
                             </li>
                             <li className="flex items-center text-gray-400 text-sm">
-                                <Phone className="h-4 w-4 mr-2 text-orange-500" /> +91 98765 43210
+                                <Phone className="h-4 w-4 mr-2 text-orange-500" /> +91 9080935200
                             </li>
                             <li className="flex items-center text-gray-400 text-sm">
                                 <Mail className="h-4 w-4 mr-2 text-orange-500" /> support@streeteats.in
