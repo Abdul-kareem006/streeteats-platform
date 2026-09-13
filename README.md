@@ -71,6 +71,19 @@ StreetEats-main/
 
 ---
 
+## 🔑 Environment Configuration (`server/.env`)
+
+Create a `.env` file inside the `server/` directory with the following configuration:
+
+```env
+PORT=5000
+MONGO_URL=mongodb://mongodb:27017/streeteats
+JWT_SECRET=your_jwt_secret_key
+GOOGLE_MAPS_API_KEY=AIzaSyBMN9n42OCIPnddKUrcl-7nJKdx9Bx_fPg
+```
+
+---
+
 ## 🚀 Getting Started
 
 ### Prerequisites
@@ -89,13 +102,7 @@ StreetEats-main/
    ```
 
 2. **Configure Environment Variables**:
-   Create a `.env` file in the `server` directory:
-   ```env
-   PORT=5000
-   MONGO_URL=mongodb://mongodb:27017/streeteats
-   JWT_SECRET=your_jwt_secret_key
-   GOOGLE_MAPS_API_KEY=AIzaSyBMN9n42OCIPnddKUrcl-7nJKdx9Bx_fPg
-   ```
+   Create `server/.env` with the environment block shown above.
 
 3. **Start Containers**:
    ```bash
