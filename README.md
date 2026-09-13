@@ -114,6 +114,30 @@ GOOGLE_MAPS_API_KEY=AIzaSyBMN9n42OCIPnddKUrcl-7nJKdx9Bx_fPg
 
 ---
 
+### Option B: AWS EC2 Cloud Production Deployment
+
+1. **Launch Instance**: AWS Console ➔ Ubuntu Server 22.04 LTS (`t2.micro` / `t3.micro`, Free Tier).
+2. **Security Group**: Allow Inbound Ports `80 (HTTP)`, `443 (HTTPS)`, and `22 (SSH)`.
+3. **Connect via EC2 Instance Connect / SSH** and run:
+   ```bash
+   sudo apt update && sudo apt install -y docker.io docker-compose-v2 git
+   git clone https://github.com/Abdul-kareem006/streeteats-platform.git
+   cd streeteats-platform
+   docker compose up -d --build
+   docker compose exec server node src/scripts/seed_200_elements.js
+   docker compose exec server node src/scripts/open_all_shops.js
+   ```
+4. **Access Live Instance**: `http://YOUR_EC2_PUBLIC_IP` (e.g. `http://16.16.199.16`).
+
+#### 🛑 Server Turn Off / On Lifecycle:
+- **Turn OFF**: AWS Console ➔ Select Instance ➔ **Stop Instance** (Pauses CPU/traffic, **$0 charges**).
+- **Turn ON**: AWS Console ➔ Select Instance ➔ **Start Instance**. Connect to terminal & run:
+  ```bash
+  cd ~/streeteats-platform && git pull origin main && docker compose up -d
+  ```
+
+---
+
 ### Option B: Running Locally
 
 1. **Install Server Dependencies & Start Server**:
