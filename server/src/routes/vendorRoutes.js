@@ -9,7 +9,14 @@ router.use(authenticateToken);
 router.use(authorizeRoles('vendor', 'admin'));
 
 /**
- * Get Vendor Profile (IDOR protected: uses req.user.phone)
+ * @openapi
+ * /api/vendor/profile:
+ *   get:
+ *     tags: [Vendor]
+ *     summary: Get authenticated vendor profile
+ *     responses:
+ *       200: { description: Vendor profile }
+ *       404: { description: Vendor profile not found }
  */
 router.get('/profile', async (req, res) => {
     try {
@@ -26,7 +33,13 @@ router.get('/profile', async (req, res) => {
 });
 
 /**
- * Get Vendor Orders (IDOR protected)
+ * @openapi
+ * /api/vendor/orders:
+ *   get:
+ *     tags: [Vendor]
+ *     summary: List orders placed by the authenticated vendor
+ *     responses:
+ *       200: { description: Array of vendor orders }
  */
 router.get('/orders', async (req, res) => {
     try {
@@ -42,7 +55,13 @@ router.get('/orders', async (req, res) => {
 });
 
 /**
- * Get Vendor Order Stats & Spend Insights (IDOR protected)
+ * @openapi
+ * /api/vendor/stats:
+ *   get:
+ *     tags: [Vendor]
+ *     summary: Get vendor order statistics and spend insights
+ *     responses:
+ *       200: { description: Total orders, total spent, and suppliers used }
  */
 router.get('/stats', async (req, res) => {
     try {

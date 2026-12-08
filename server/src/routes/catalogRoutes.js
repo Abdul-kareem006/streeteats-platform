@@ -5,7 +5,21 @@ const { getCache, setCache } = require('../services/redisService');
 const router = express.Router();
 
 /**
- * GET /api/catalog/products: Search standardized master product catalog (Redis Cached)
+ * @openapi
+ * /api/catalog/products:
+ *   get:
+ *     tags: [Catalog]
+ *     summary: Search standardized master product catalog (Redis cached)
+ *     security: []
+ *     parameters:
+ *       - in: query
+ *         name: search
+ *         schema: { type: string }
+ *       - in: query
+ *         name: category
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Product catalog list }
  */
 router.get('/products', async (req, res) => {
     try {
@@ -40,7 +54,14 @@ router.get('/products', async (req, res) => {
 });
 
 /**
- * GET /api/catalog/categories: List categories
+ * @openapi
+ * /api/catalog/categories:
+ *   get:
+ *     tags: [Catalog]
+ *     summary: List distinct product categories (Redis cached)
+ *     security: []
+ *     responses:
+ *       200: { description: List of category names }
  */
 router.get('/categories', async (req, res) => {
     try {
@@ -58,7 +79,14 @@ router.get('/categories', async (req, res) => {
 });
 
 /**
- * GET /api/all-users: High performance directory of all verified suppliers (Redis Cached)
+ * @openapi
+ * /api/all-users:
+ *   get:
+ *     tags: [Catalog]
+ *     summary: Directory of all verified, active suppliers (Redis cached)
+ *     security: []
+ *     responses:
+ *       200: { description: Verified suppliers directory }
  */
 router.get('/all-users', async (req, res) => {
     try {
@@ -113,7 +141,21 @@ router.get('/supplier/inventory/:phone', async (req, res) => {
 });
 
 /**
- * GET /api/search/items: Global product search across suppliers
+ * @openapi
+ * /api/search/items:
+ *   get:
+ *     tags: [Catalog]
+ *     summary: Global product search across non-suspended suppliers
+ *     security: []
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         schema: { type: string }
+ *       - in: query
+ *         name: category
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Matching inventory items }
  */
 router.get('/search/items', async (req, res) => {
     try {

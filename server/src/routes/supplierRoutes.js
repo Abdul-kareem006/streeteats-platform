@@ -9,7 +9,18 @@ const router = express.Router();
 router.use(authenticateToken);
 
 /**
- * Get Supplier Inventory by Phone Number (Accessible to authenticated Vendors, Suppliers & Admins)
+ * @openapi
+ * /api/supplier/inventory/{phone}:
+ *   get:
+ *     tags: [Supplier]
+ *     summary: Get supplier inventory items by phone number
+ *     parameters:
+ *       - in: path
+ *         name: phone
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Supplier inventory items }
  */
 router.get('/inventory/:phone', async (req, res) => {
     try {
@@ -25,7 +36,19 @@ router.get('/inventory/:phone', async (req, res) => {
 });
 
 /**
- * Get Supplier Profile by Phone Number (Accessible to authenticated Vendors, Suppliers & Admins)
+ * @openapi
+ * /api/supplier/profile/{phone}:
+ *   get:
+ *     tags: [Supplier]
+ *     summary: Get supplier profile by phone number
+ *     parameters:
+ *       - in: path
+ *         name: phone
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Supplier profile }
+ *       404: { description: Supplier not found }
  */
 router.get('/profile/:phone', async (req, res) => {
     try {
@@ -46,7 +69,13 @@ router.use(authorizeRoles('supplier', 'admin'));
 
 
 /**
- * Get Own Supplier Inventory (IDOR protected using req.user.phone)
+ * @openapi
+ * /api/supplier/inventory:
+ *   get:
+ *     tags: [Supplier]
+ *     summary: Get authenticated supplier's own inventory
+ *     responses:
+ *       200: { description: Supplier inventory list }
  */
 router.get('/inventory', async (req, res) => {
     try {
@@ -63,7 +92,26 @@ router.get('/inventory', async (req, res) => {
 
 
 /**
- * Add Inventory Item
+ * @openapi
+ * /api/supplier/inventory:
+ *   post:
+ *     tags: [Supplier]
+ *     summary: Add a new item to supplier inventory
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [itemname, itemcost, todaysstock]
+ *             properties:
+ *               productId: { type: string }
+ *               itemname: { type: string }
+ *               itemcost: { type: number }
+ *               todaysstock: { type: integer }
+ *               minorder: { type: integer, default: 1 }
+ *     responses:
+ *       200: { description: Item added successfully }
  */
 router.post('/inventory', validateBody(addInventoryItemSchema), async (req, res) => {
     try {
@@ -95,7 +143,20 @@ router.post('/inventory', validateBody(addInventoryItemSchema), async (req, res)
 });
 
 /**
- * Delete Inventory Item (IDOR protected: checks item.phone === req.user.phone)
+ * @openapi
+ * /api/supplier/inventory/{id}:
+ *   delete:
+ *     tags: [Supplier]
+ *     summary: Delete an inventory item
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Item deleted successfully }
+ *       403: { description: Forbidden }
+ *       404: { description: Inventory item not found }
  */
 router.delete('/inventory/:id', async (req, res) => {
     try {
@@ -118,7 +179,22 @@ router.delete('/inventory/:id', async (req, res) => {
 });
 
 /**
- * Toggle Shop Open/Closed Status
+ * @openapi
+ * /api/supplier/shop-status:
+ *   post:
+ *     tags: [Supplier]
+ *     summary: Toggle supplier shop open/closed status
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [status]
+ *             properties:
+ *               status: { type: boolean }
+ *     responses:
+ *       200: { description: Shop status updated }
  */
 router.post('/shop-status', async (req, res) => {
     try {
@@ -138,7 +214,13 @@ router.post('/shop-status', async (req, res) => {
 });
 
 /**
- * Get Supplier Orders (IDOR protected)
+ * @openapi
+ * /api/supplier/orders:
+ *   get:
+ *     tags: [Supplier]
+ *     summary: List orders received by authenticated supplier
+ *     responses:
+ *       200: { description: Supplier orders }
  */
 router.get('/orders', async (req, res) => {
     try {
@@ -154,7 +236,14 @@ router.get('/orders', async (req, res) => {
 });
 
 /**
- * Get Supplier Profile & Trust Metrics
+ * @openapi
+ * /api/supplier/profile:
+ *   get:
+ *     tags: [Supplier]
+ *     summary: Get authenticated supplier profile and trust metrics
+ *     responses:
+ *       200: { description: Supplier profile }
+ *       404: { description: Supplier not found }
  */
 router.get('/profile', async (req, res) => {
     try {

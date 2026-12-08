@@ -1,3 +1,4 @@
+const path = require('path');
 const swaggerJSDoc = require('swagger-jsdoc');
 const swaggerUi = require('swagger-ui-express');
 
@@ -25,7 +26,7 @@ const options = {
         },
         security: [{ bearerAuth: [] }]
     },
-    apis: ['./src/routes/*.js']
+    apis: [path.join(__dirname, '../routes/*.js').split(path.sep).join('/')]
 };
 
 const swaggerSpec = swaggerJSDoc(options);
@@ -39,4 +40,4 @@ function setupSwagger(app) {
     console.log('📖 Swagger API Documentation mounted at http://localhost:5000/api-docs');
 }
 
-module.exports = { setupSwagger };
+module.exports = { setupSwagger, swaggerSpec };

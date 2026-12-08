@@ -20,7 +20,31 @@ const { publishEvent } = require('../services/eventBusService');
 const router = express.Router();
 
 /**
- * Register Vendor
+ * @openapi
+ * /api/auth/register/vendor:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Register a new street food vendor
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [fullName, email, phone, password, shopname, shoploc]
+ *             properties:
+ *               fullName: { type: string }
+ *               email: { type: string, format: email }
+ *               phone: { type: string, example: "9876543210" }
+ *               password: { type: string, minLength: 6 }
+ *               shopname: { type: string }
+ *               shoploc: { type: string }
+ *               aadhar: { type: string }
+ *               gst: { type: string }
+ *     responses:
+ *       201: { description: Vendor registered successfully }
+ *       400: { description: Vendor already exists or validation error }
  */
 router.post('/register/vendor', authLimiter, validateBody(registerVendorSchema), async (req, res) => {
     try {
@@ -67,7 +91,33 @@ router.post('/register/vendor', authLimiter, validateBody(registerVendorSchema),
 });
 
 /**
- * Register Supplier
+ * @openapi
+ * /api/auth/register/supplier:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Register a new raw material supplier
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [fullName, email, phone, password, shopname, shoploc]
+ *             properties:
+ *               fullName: { type: string }
+ *               email: { type: string, format: email }
+ *               phone: { type: string, example: "9876543211" }
+ *               password: { type: string, minLength: 6 }
+ *               shopname: { type: string }
+ *               shoploc: { type: string }
+ *               city: { type: string }
+ *               area: { type: string }
+ *               aadhar: { type: string }
+ *               gst: { type: string }
+ *     responses:
+ *       201: { description: Supplier registered successfully }
+ *       400: { description: Supplier already exists or validation error }
  */
 router.post('/register/supplier', authLimiter, validateBody(registerSupplierSchema), async (req, res) => {
     try {
@@ -119,7 +169,27 @@ router.post('/register/supplier', authLimiter, validateBody(registerSupplierSche
 });
 
 /**
- * Unified Login Endpoint (Vendor / Supplier / Admin)
+ * @openapi
+ * /api/auth/login:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Authenticate vendor, supplier, or admin and issue JWT tokens
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [userId, password]
+ *             properties:
+ *               userId: { type: string, example: "admin" }
+ *               password: { type: string, example: "admin123" }
+ *               role: { type: string, enum: [vendor, supplier, admin], example: "admin" }
+ *     responses:
+ *       200: { description: Login successful with accessToken and refreshToken }
+ *       401: { description: Invalid credentials }
+ *       403: { description: Account pending verification or suspended }
  */
 router.post('/login', authLimiter, validateBody(loginSchema), async (req, res) => {
     try {
@@ -240,7 +310,23 @@ router.post('/login', authLimiter, validateBody(loginSchema), async (req, res) =
 });
 
 /**
- * Token Refresh Endpoint
+ * @openapi
+ * /api/auth/refresh:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Refresh short-lived JWT access token
+ *     security: []
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               refreshToken: { type: string }
+ *     responses:
+ *       200: { description: New accessToken issued }
+ *       401: { description: Refresh token required }
+ *       403: { description: Invalid or expired refresh token }
  */
 router.post('/refresh', (req, res) => {
     const refreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
@@ -265,7 +351,14 @@ router.post('/refresh', (req, res) => {
 });
 
 /**
- * Logout Endpoint
+ * @openapi
+ * /api/auth/logout:
+ *   post:
+ *     tags: [Auth]
+ *     summary: Clear refresh token cookie and log out
+ *     security: []
+ *     responses:
+ *       200: { description: Logged out successfully }
  */
 router.post('/logout', (req, res) => {
     res.clearCookie('refreshToken');
@@ -273,7 +366,14 @@ router.post('/logout', (req, res) => {
 });
 
 /**
- * Current User Profile (GET /api/auth/me)
+ * @openapi
+ * /api/auth/me:
+ *   get:
+ *     tags: [Auth]
+ *     summary: Get currently authenticated user profile
+ *     responses:
+ *       200: { description: Current user object }
+ *       401: { description: Unauthorized }
  */
 router.get('/me', authenticateToken, async (req, res) => {
     try {

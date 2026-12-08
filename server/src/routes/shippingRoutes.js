@@ -7,7 +7,23 @@ const router = express.Router();
 router.use(authenticateToken);
 
 /**
- * POST /api/shipping-charge: Calculates distance & shipping charge using Google Routes API v2
+ * @openapi
+ * /api/shipping-charge/calculate:
+ *   post:
+ *     tags: [Shipping]
+ *     summary: Calculate driving distance and shipping charge via Google Routes API v2
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [origin, destination]
+ *             properties:
+ *               origin: { type: string, example: "Charminar, Hyderabad" }
+ *               destination: { type: string, example: "Madhapur, Hyderabad" }
+ *     responses:
+ *       200: { description: Calculated distance and shipping charge }
  */
 router.post('/calculate', async (req, res) => {
     try {

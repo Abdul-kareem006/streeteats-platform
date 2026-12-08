@@ -5,7 +5,18 @@ const { getCache, setCache } = require('../services/redisService');
 const router = express.Router();
 
 /**
- * GET /api/recommendations/frequently-bought-together: Items commonly ordered with target item
+ * @openapi
+ * /api/recommendations/frequently-bought-together:
+ *   get:
+ *     tags: [Recommendations]
+ *     summary: Get items frequently ordered alongside a target item
+ *     security: []
+ *     parameters:
+ *       - in: query
+ *         name: itemId
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Recommended co-occurring items }
  */
 router.get('/frequently-bought-together', async (req, res) => {
     try {
@@ -23,7 +34,14 @@ router.get('/frequently-bought-together', async (req, res) => {
 });
 
 /**
- * GET /api/recommendations/top-suppliers: Top ranked suppliers by performance matrix
+ * @openapi
+ * /api/recommendations/top-suppliers:
+ *   get:
+ *     tags: [Recommendations]
+ *     summary: Get top-ranked suppliers by trust and delivery matrix
+ *     security: []
+ *     responses:
+ *       200: { description: Top suppliers list }
  */
 router.get('/top-suppliers', async (req, res) => {
     try {
@@ -40,7 +58,18 @@ router.get('/top-suppliers', async (req, res) => {
 });
 
 /**
- * GET /api/recommendations/suggested-products: Personalized vendor ingredient recommendations
+ * @openapi
+ * /api/recommendations/suggested-products:
+ *   get:
+ *     tags: [Recommendations]
+ *     summary: Get personalized product suggestions for a vendor
+ *     security: []
+ *     parameters:
+ *       - in: query
+ *         name: vendorPhone
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Suggested products }
  */
 router.get('/suggested-products', async (req, res) => {
     try {

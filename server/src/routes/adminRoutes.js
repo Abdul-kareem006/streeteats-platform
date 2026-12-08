@@ -10,7 +10,13 @@ router.use(authenticateToken);
 router.use(authorizeRoles('admin'));
 
 /**
- * Get unverified users
+ * @openapi
+ * /api/admin/unverified-users:
+ *   get:
+ *     tags: [Admin]
+ *     summary: List unverified vendors and suppliers
+ *     responses:
+ *       200: { description: Unverified vendors and suppliers }
  */
 router.get('/unverified-users', async (req, res) => {
     try {
@@ -24,7 +30,22 @@ router.get('/unverified-users', async (req, res) => {
 });
 
 /**
- * Verify user
+ * @openapi
+ * /api/admin/{userType}/{id}/verify:
+ *   patch:
+ *     tags: [Admin]
+ *     summary: Verify a vendor or supplier account
+ *     parameters:
+ *       - in: path
+ *         name: userType
+ *         required: true
+ *         schema: { type: string, enum: [vendor, supplier] }
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: User verified successfully }
  */
 router.patch('/:userType/:id/verify', auditMiddleware('VERIFY_USER'), async (req, res) => {
     try {
@@ -39,7 +60,22 @@ router.patch('/:userType/:id/verify', auditMiddleware('VERIFY_USER'), async (req
 });
 
 /**
- * Reject user
+ * @openapi
+ * /api/admin/reject-user/{userType}/{id}:
+ *   delete:
+ *     tags: [Admin]
+ *     summary: Reject and remove an unverified vendor or supplier
+ *     parameters:
+ *       - in: path
+ *         name: userType
+ *         required: true
+ *         schema: { type: string, enum: [vendor, supplier] }
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: User rejected and removed }
  */
 router.delete('/reject-user/:userType/:id', auditMiddleware('REJECT_USER'), async (req, res) => {
     try {
@@ -54,7 +90,13 @@ router.delete('/reject-user/:userType/:id', auditMiddleware('REJECT_USER'), asyn
 });
 
 /**
- * Admin Stats
+ * @openapi
+ * /api/admin/stats:
+ *   get:
+ *     tags: [Admin]
+ *     summary: Get platform-wide order, revenue, user, and grievance stats
+ *     responses:
+ *       200: { description: Platform summary statistics }
  */
 router.get('/stats', async (req, res) => {
     try {
@@ -72,7 +114,13 @@ router.get('/stats', async (req, res) => {
 });
 
 /**
- * Get all vendors
+ * @openapi
+ * /api/admin/vendors:
+ *   get:
+ *     tags: [Admin]
+ *     summary: List all vendors with order counts
+ *     responses:
+ *       200: { description: List of vendors }
  */
 router.get('/vendors', async (req, res) => {
     try {
@@ -89,7 +137,13 @@ router.get('/vendors', async (req, res) => {
 });
 
 /**
- * Get all suppliers
+ * @openapi
+ * /api/admin/suppliers:
+ *   get:
+ *     tags: [Admin]
+ *     summary: List all suppliers with completed order counts
+ *     responses:
+ *       200: { description: List of suppliers }
  */
 router.get('/suppliers', async (req, res) => {
     try {
@@ -106,7 +160,13 @@ router.get('/suppliers', async (req, res) => {
 });
 
 /**
- * Get all orders
+ * @openapi
+ * /api/admin/orders:
+ *   get:
+ *     tags: [Admin]
+ *     summary: List all platform orders
+ *     responses:
+ *       200: { description: All orders sorted newest first }
  */
 router.get('/orders', async (req, res) => {
     try {
@@ -119,7 +179,19 @@ router.get('/orders', async (req, res) => {
 });
 
 /**
- * Suspend vendor
+ * @openapi
+ * /api/admin/vendor/{id}/suspend:
+ *   patch:
+ *     tags: [Admin]
+ *     summary: Suspend a vendor account
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Vendor suspended successfully }
+ *       404: { description: Vendor not found }
  */
 router.patch('/vendor/:id/suspend', auditMiddleware('SUSPEND_VENDOR'), async (req, res) => {
     try {
@@ -136,7 +208,19 @@ router.patch('/vendor/:id/suspend', auditMiddleware('SUSPEND_VENDOR'), async (re
 });
 
 /**
- * Remove vendor
+ * @openapi
+ * /api/admin/vendor/{id}:
+ *   delete:
+ *     tags: [Admin]
+ *     summary: Delete a vendor account
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Vendor removed successfully }
+ *       404: { description: Vendor not found }
  */
 router.delete('/vendor/:id', auditMiddleware('DELETE_VENDOR'), async (req, res) => {
     try {
@@ -150,7 +234,19 @@ router.delete('/vendor/:id', auditMiddleware('DELETE_VENDOR'), async (req, res) 
 });
 
 /**
- * Suspend supplier
+ * @openapi
+ * /api/admin/supplier/{id}/suspend:
+ *   patch:
+ *     tags: [Admin]
+ *     summary: Suspend a supplier account
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Supplier suspended successfully }
+ *       404: { description: Supplier not found }
  */
 router.patch('/supplier/:id/suspend', auditMiddleware('SUSPEND_SUPPLIER'), async (req, res) => {
     try {
@@ -167,7 +263,19 @@ router.patch('/supplier/:id/suspend', auditMiddleware('SUSPEND_SUPPLIER'), async
 });
 
 /**
- * Unsuspend supplier
+ * @openapi
+ * /api/admin/supplier/{id}/unsuspend:
+ *   patch:
+ *     tags: [Admin]
+ *     summary: Unsuspend a supplier account
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Supplier unsuspended successfully }
+ *       404: { description: Supplier not found }
  */
 router.patch('/supplier/:id/unsuspend', auditMiddleware('UNSUSPEND_SUPPLIER'), async (req, res) => {
     try {
@@ -184,7 +292,20 @@ router.patch('/supplier/:id/unsuspend', auditMiddleware('UNSUSPEND_SUPPLIER'), a
 });
 
 /**
- * Remove supplier
+ * @openapi
+ * /api/admin/supplier/{id}:
+ *   delete:
+ *     tags: [Admin]
+ *     summary: Remove a supplier (blocked if active orders exist)
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     responses:
+ *       200: { description: Supplier removed successfully }
+ *       400: { description: Supplier has active pending orders }
+ *       404: { description: Supplier not found }
  */
 router.delete('/supplier/:id', auditMiddleware('DELETE_SUPPLIER'), async (req, res) => {
     try {

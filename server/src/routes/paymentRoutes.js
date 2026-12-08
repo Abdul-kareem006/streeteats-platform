@@ -8,7 +8,24 @@ const router = express.Router();
 router.use(authenticateToken);
 
 /**
- * POST /api/payments/create-order: Initialize Razorpay Payment Order
+ * @openapi
+ * /api/payments/create-order:
+ *   post:
+ *     tags: [Payments]
+ *     summary: Initialize a Razorpay payment order
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [amount]
+ *             properties:
+ *               amount: { type: number, example: 500 }
+ *               receipt: { type: string, example: "receipt_123" }
+ *     responses:
+ *       200: { description: Razorpay order details }
+ *       400: { description: Invalid payment amount }
  */
 router.post('/create-order', async (req, res) => {
     try {
@@ -25,7 +42,25 @@ router.post('/create-order', async (req, res) => {
 });
 
 /**
- * POST /api/payments/verify-signature: Verify Razorpay Payment Signature
+ * @openapi
+ * /api/payments/verify-signature:
+ *   post:
+ *     tags: [Payments]
+ *     summary: Verify Razorpay HMAC SHA256 payment signature
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [razorpay_order_id, razorpay_payment_id, razorpay_signature]
+ *             properties:
+ *               razorpay_order_id: { type: string }
+ *               razorpay_payment_id: { type: string }
+ *               razorpay_signature: { type: string }
+ *     responses:
+ *       200: { description: Payment signature verified }
+ *       400: { description: Invalid Razorpay payment signature }
  */
 router.post('/verify-signature', auditMiddleware('RAZORPAY_PAYMENT_VERIFY'), async (req, res) => {
     try {

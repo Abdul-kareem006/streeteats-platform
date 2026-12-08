@@ -16,7 +16,30 @@ const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 router.use(authenticateToken);
 
 /**
- * POST /api/grievance: Submit a new grievance
+ * @openapi
+ * /api/grievance:
+ *   post:
+ *     tags: [Grievances]
+ *     summary: Submit a new vendor/supplier grievance with optional attachments
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               supplierName: { type: string }
+ *               supplierShop: { type: string }
+ *               vendorName: { type: string }
+ *               vendorLocation: { type: string }
+ *               issueDate: { type: string }
+ *               issueType: { type: string }
+ *               issueDetails: { type: string }
+ *               attachments:
+ *                 type: array
+ *                 items: { type: string, format: binary }
+ *     responses:
+ *       201: { description: Grievance submitted successfully }
  */
 router.post('/', upload.array('attachments', 5), async (req, res) => {
     try {
@@ -52,7 +75,13 @@ router.post('/', upload.array('attachments', 5), async (req, res) => {
 });
 
 /**
- * GET /api/grievances: List all grievances (Admin)
+ * @openapi
+ * /api/grievance:
+ *   get:
+ *     tags: [Grievances]
+ *     summary: List all submitted grievances (Admin only)
+ *     responses:
+ *       200: { description: List of grievances }
  */
 router.get('/', authorizeRoles('admin'), async (req, res) => {
     try {
