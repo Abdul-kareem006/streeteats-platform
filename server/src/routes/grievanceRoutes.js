@@ -3,8 +3,7 @@ const multer = require('multer');
 const path = require('path');
 const { getDB } = require('../config/db');
 const { authenticateToken, authorizeRoles } = require('../middleware/authMiddleware');
-const { updateSupplierTrustScore } = require('../services/trustScoreService');
-const socketService = require('../services/socketService');
+const { publishEvent } = require('../services/eventBusService');
 
 const router = express.Router();
 
@@ -39,14 +38,12 @@ router.post('/', upload.array('attachments', 5), async (req, res) => {
 
         await db.collection('grievances').insertOne(grievance);
 
-        // Find supplier by shop name to trigger trust score update
+        // Find supplier by shop name and publish grievance event for trust score, socket & audit workers
         const supplier = await db.collection('suppliers').findOne({ shopname: req.body.supplierShop });
-        if (supplier) {
-            updateSupplierTrustScore(supplier.phone).catch(e => console.error('Trust update error:', e.message));
-            socketService.emitToSupplier(supplier.phone, 'grievance:new', grievance);
-        }
-
-        socketService.emitToAdmin('grievance:new', grievance);
+        publishEvent('grievance.created', {
+            grievance,
+            supplierPhone: supplier ? supplier.phone : null
+        }).catch(e => console.error('Event publish error:', e.message));
 
         res.status(201).json({ message: 'Grievance submitted successfully' });
     } catch (err) {

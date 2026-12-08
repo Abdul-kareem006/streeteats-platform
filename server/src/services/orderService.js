@@ -1,7 +1,6 @@
 const { ObjectId } = require('mongodb');
 const { getDB, withTransaction } = require('../config/db');
-const { updateSupplierTrustScore } = require('./trustScoreService');
-const socketService = require('./socketService');
+const { publishEvent } = require('./eventBusService');
 
 /**
  * Places orders atomically with stock reservation and MongoDB transaction protection.
@@ -19,7 +18,7 @@ async function placeOrderService({ vendorUser, items, paymentMethod }) {
         throw new Error('Cart is empty');
     }
 
-    return await withTransaction(async (session, activeDb) => {
+    const txResult = await withTransaction(async (session, activeDb) => {
         const targetDb = activeDb || db;
 
         // 2. Validate items, stock availability, MOQ, and supplier status
@@ -111,14 +110,15 @@ async function placeOrderService({ vendorUser, items, paymentMethod }) {
             createdOrders.push(orderDoc);
         }
 
-        // 5. Emit real-time Socket.io notifications to suppliers
-        for (const order of createdOrders) {
-            socketService.emitToSupplier(order.supplierPhone, 'order:new', order);
-            socketService.emitToAdmin('order:new', order);
-        }
-
         return { success: true, message: 'Order placed successfully', orderIds, orders: createdOrders };
     });
+
+    // 5. Publish order.created events after transaction commits
+    for (const order of txResult.orders) {
+        publishEvent('order.created', { order }).catch(e => console.error('Event publish error:', e.message));
+    }
+
+    return txResult;
 }
 
 /**
@@ -159,14 +159,17 @@ async function updateOrderStatusService({ orderId, status, user }) {
         }
     }
 
-    // Trigger Write-Time Trust Score Recalculation on status completion or rejection
-    if (status === 'delivered' || status === 'rejected') {
-        updateSupplierTrustScore(order.supplierPhone).catch(e => console.error('Trust score update failed:', e.message));
-    }
-
-    // Real-Time Socket Notifications to Vendor & Supplier
-    socketService.emitToVendor(order.vendorPhone, 'order:status_change', { orderId: order._id, status, previousStatus });
-    socketService.emitToSupplier(order.supplierPhone, 'order:status_change', { orderId: order._id, status, previousStatus });
+    // Publish order status update event for async Socket.IO, trust score, email & audit workers
+    publishEvent('order.status_updated', {
+        orderId: order._id,
+        supplierPhone: order.supplierPhone,
+        supplierName: order.supplierName,
+        vendorPhone: order.vendorPhone,
+        status,
+        previousStatus,
+        updatedBy: user.phone || user.userId || 'system',
+        updatedByRole: user.role
+    }).catch(e => console.error('Event publish error:', e.message));
 
     return { message: `Order status updated to ${status}` };
 }
@@ -204,12 +207,16 @@ async function cancelOrderService({ orderId, user }) {
         );
     }
 
-    // Trigger Trust Score update
-    updateSupplierTrustScore(order.supplierPhone).catch(e => console.error('Trust score update failed:', e.message));
-
-    // Emit live socket event
-    socketService.emitToSupplier(order.supplierPhone, 'order:status_change', { orderId: order._id, status: 'cancelled' });
-    socketService.emitToVendor(order.vendorPhone, 'order:status_change', { orderId: order._id, status: 'cancelled' });
+    // Publish order cancelled event for async Socket.IO, trust score & audit workers
+    publishEvent('order.cancelled', {
+        orderId: order._id,
+        supplierPhone: order.supplierPhone,
+        supplierName: order.supplierName,
+        vendorPhone: order.vendorPhone,
+        status: 'cancelled',
+        cancelledBy: user.phone || user.userId || 'vendor',
+        cancelledByRole: user.role
+    }).catch(e => console.error('Event publish error:', e.message));
 
     return { message: 'Order cancelled successfully and stock restored' };
 }

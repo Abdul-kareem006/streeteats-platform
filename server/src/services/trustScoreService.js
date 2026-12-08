@@ -39,10 +39,10 @@ async function updateSupplierTrustScore(supplierPhone) {
             }
         );
 
-        // If socket service is active, emit live update event
+        // Publish trust score update event for live WebSocket fan-out
         try {
-            const socketService = require('./socketService');
-            socketService.emitToSupplier(supplierPhone, 'trust_score:updated', {
+            const { publishEvent } = require('./eventBusService');
+            await publishEvent('trust_score.updated', {
                 supplierPhone,
                 trustScore,
                 completedOrders,
@@ -50,7 +50,7 @@ async function updateSupplierTrustScore(supplierPhone) {
                 grievanceCount
             });
         } catch (e) {
-            // Socket emission optional during tests
+            // Event emission optional during tests
         }
 
         return { supplierPhone, trustScore, completedOrders, totalOrders, grievanceCount };

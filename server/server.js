@@ -22,13 +22,13 @@ const paymentRoutes = require('./src/routes/paymentRoutes');
 const recommendationRoutes = require('./src/routes/recommendationRoutes');
 const shippingRoutes = require('./src/routes/shippingRoutes');
 const { initEventBus } = require('./src/services/eventBusService');
+const { registerEventConsumers } = require('./src/services/eventConsumers');
 
 const app = express();
 const server = http.createServer(app);
 
-// Initialize Socket.io & Event Bus
+// Initialize Socket.io
 initSocket(server);
-initEventBus().catch(e => console.warn('Event Bus warning:', e.message));
 
 // Middleware Pipeline
 applySecurityMiddleware(app);
@@ -145,7 +145,9 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 5000;
 
-connectDB().then(() => {
+connectDB().then(async () => {
+    await initEventBus({ autoReconnect: true });
+    await registerEventConsumers();
     server.listen(PORT, () => {
         console.log(`🚀 StreetEats Platform API & WebSocket Server running at http://localhost:${PORT}`);
     });

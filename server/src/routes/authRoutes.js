@@ -15,7 +15,7 @@ const {
 } = require('../middleware/validateMiddleware');
 const { authLimiter } = require('../config/security');
 
-const { sendWelcomeEmail } = require('../services/emailService');
+const { publishEvent } = require('../services/eventBusService');
 
 const router = express.Router();
 
@@ -52,8 +52,13 @@ router.post('/register/vendor', authLimiter, validateBody(registerVendorSchema),
 
         await db.collection('vendors').insertOne(vendor);
 
-        // Async Non-Blocking Welcome Email
-        sendWelcomeEmail({ to: email, fullName, role: 'vendor' }).catch(e => console.error('Email error:', e.message));
+        // Publish registration event for async Welcome Email & Audit workers
+        publishEvent('user.registered', {
+            fullName,
+            email,
+            phone,
+            role: 'vendor'
+        }).catch(e => console.error('Event publish error:', e.message));
 
         res.status(201).json({ message: 'Vendor registered successfully. Awaiting admin verification.' });
     } catch (err) {
@@ -99,6 +104,14 @@ router.post('/register/supplier', authLimiter, validateBody(registerSupplierSche
         };
 
         await db.collection('suppliers').insertOne(supplier);
+
+        publishEvent('user.registered', {
+            fullName,
+            email,
+            phone,
+            role: 'supplier'
+        }).catch(e => console.error('Event publish error:', e.message));
+
         res.status(201).json({ message: 'Supplier registered successfully. Awaiting admin verification.' });
     } catch (err) {
         res.status(500).json({ error: err.message });
